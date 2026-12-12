@@ -378,9 +378,29 @@ void runTouchCalibration() {
   delay(1500);
 }
 
+void drawSplashFast() {
+  // Bulk row writes — pixel-at-a-time drawRGBBitmap can leave the panel white for
+  // a long time (or look "stuck white") on shared-SPI ILI9341 modules.
+  digitalWrite(LYNX_TOUCH_CS, HIGH);
+  g_tft.startWrite();
+  g_tft.setAddrWindow(0, 0, SPLASH_W, SPLASH_H);
+  uint16_t row[SPLASH_W];
+  for (int16_t y = 0; y < SPLASH_H; ++y) {
+    const uint16_t* src = &SPLASH_RGB565[(size_t)y * (size_t)SPLASH_W];
+    for (int16_t x = 0; x < SPLASH_W; ++x) {
+      row[x] = pgm_read_word(&src[x]);
+    }
+    g_tft.writePixels(row, SPLASH_W, true /* block */, false /* bigEndian */);
+    if ((y & 0x1f) == 0) {
+      yield();
+    }
+  }
+  g_tft.endWrite();
+}
+
 void showSplashAndMaybeCalibrate() {
   setBacklight(true);
-  g_tft.drawRGBBitmap(0, 0, SPLASH_RGB565, SPLASH_W, SPLASH_H);
+  drawSplashFast();
   setBacklight(true);
   g_tft.setTextColor(ILI9341_LIGHTGREY);
   g_tft.setTextSize(1);
@@ -394,13 +414,7 @@ void showSplashAndMaybeCalibrate() {
     delay(10);
     yield();
   }
-  uint32_t lastBlMs = start;
   while ((millis() - start) < kSplashMs) {
-    // Keep BL asserted — long SPI splash bursts have left some modules dark.
-    if ((millis() - lastBlMs) >= 500) {
-      setBacklight(true);
-      lastBlMs = millis();
-    }
     if (armed && g_ts.touched()) {
       Serial.println(F("[tft] splash tap — touch calibration"));
       delay(150);
@@ -635,16 +649,23 @@ void handleTouch(int16_t x, int16_t y) {
 }  // namespace
 
 void setBacklight(bool on) {
-  // Andrew PDF: TFT_BL GPIO13. Many 2.8" modules need a solid HIGH rail;
-  // LEDC PWM left boards dark (#3). Also reclaim the pin from any leftover
-  // LEDC/GPIO matrix mux (pre-#3 image / partial OTA) before digitalWrite.
-  ledcDetachPin(LYNX_TFT_BL);
-  gpio_reset_pin(static_cast<gpio_num_t>(LYNX_TFT_BL));
+  // Andrew PDF: TFT_BL GPIO13. Solid HIGH rail (#3). Reclaim LEDC mux once —
+  // repeating gpio_reset_pin every splash tick can glitch the panel bus.
+  static bool reclaimed = false;
+  if (!reclaimed) {
+    ledcDetachPin(LYNX_TFT_BL);
+    gpio_reset_pin(static_cast<gpio_num_t>(LYNX_TFT_BL));
+    reclaimed = true;
+  }
   pinMode(LYNX_TFT_BL, OUTPUT);
   digitalWrite(LYNX_TFT_BL, on ? HIGH : LOW);
 }
 
 bool begin() {
+  // Shared SPI with XPT2046 — hold touch CS idle-high before any TFT traffic.
+  pinMode(LYNX_TOUCH_CS, OUTPUT);
+  digitalWrite(LYNX_TOUCH_CS, HIGH);
+
   // Light the panel before any SPI — BL must not depend on splash/UI success.
   setBacklight(true);
 
@@ -656,6 +677,11 @@ bool begin() {
   g_tft.setRotation(1);  // landscape 320×240
 
   // Re-assert after panel init — some modules glitch BL during SPI reset.
+  setBacklight(true);
+
+  // Kill the default white raster immediately so a slow/failed splash is obvious.
+  digitalWrite(LYNX_TOUCH_CS, HIGH);
+  g_tft.fillScreen(COL_BG);
   setBacklight(true);
 
   g_ts.begin();
@@ -677,6 +703,7 @@ bool begin() {
   rtc_clock::begin();
 
   g_ready = true;
+  digitalWrite(LYNX_TOUCH_CS, HIGH);
   redrawNow();
   setBacklight(true);
   Serial.printf("[tft] ILI9341 + XPT2046 UI ready (320x240) BL=GPIO%u cal=%s\n",
