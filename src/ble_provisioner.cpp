@@ -1,0 +1,270 @@
+#include "ble_provisioner.h"
+
+#include <ArduinoJson.h>
+#include <NimBLEDevice.h>
+#include <WiFi.h>
+
+#include "ble_gatt_uuids.h"
+#include "config.h"
+#include "nvs_store.h"
+
+namespace lynx {
+namespace ble {
+namespace {
+
+NimBLEServer* g_server = nullptr;
+NimBLECharacteristic* g_statusChar = nullptr;
+NimBLECharacteristic* g_infoChar = nullptr;
+bool g_started = false;
+bool g_provisionReceived = false;
+String g_advName;
+String g_provisioningState = "ready";  // idle|ready|joining|done|error
+uint32_t g_lastStatusNotifyMs = 0;
+
+bool hasStoredWifi() {
+  String ssid;
+  return nvs::getWifiSsid(ssid) && ssid.length() > 0;
+}
+
+String last4Suffix() {
+  String serial;
+  if (nvs::getSerial(serial) && serial.length() >= 4) {
+    String s = serial.substring(serial.length() - 4);
+    s.toUpperCase();
+    return s;
+  }
+  String deviceId;
+  if (nvs::getDeviceId(deviceId) && deviceId.length() > 0) {
+    String hex;
+    for (size_t i = 0; i < deviceId.length(); ++i) {
+      const char c = deviceId.charAt(i);
+      if (c != '-') {
+        hex += c;
+      }
+    }
+    hex.toUpperCase();
+    if (hex.length() >= 4) {
+      return hex.substring(hex.length() - 4);
+    }
+  }
+  uint64_t mac = ESP.getEfuseMac();
+  char buf[5];
+  snprintf(buf, sizeof(buf), "%04X", (unsigned)(mac & 0xffff));
+  return String(buf);
+}
+
+String buildStatusJson() {
+  JsonDocument doc;
+  doc["v"] = LYNX_API_PAYLOAD_V;
+  String serial;
+  nvs::getSerial(serial);
+  doc["serial"] = serial;
+  String deviceId;
+  nvs::getDeviceId(deviceId);
+  doc["device_id"] = deviceId;
+  doc["device_type"] = LYNX_DEVICE_TYPE;
+  doc["fw"] = LYNX_FIRMWARE_VERSION;
+  String ssid;
+  doc["has_wifi"] = nvs::getWifiSsid(ssid) && ssid.length() > 0;
+  doc["wifi_connected"] = WiFi.status() == WL_CONNECTED;
+  String token;
+  doc["has_token"] = nvs::getDeviceToken(token) && token.length() > 0;
+  doc["provisioning"] = g_provisioningState;
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
+
+String buildInfoJson() {
+  JsonDocument doc;
+  doc["v"] = LYNX_API_PAYLOAD_V;
+  String serial;
+  nvs::getSerial(serial);
+  doc["serial"] = serial;
+  String deviceId;
+  nvs::getDeviceId(deviceId);
+  doc["device_id"] = deviceId;
+  doc["device_type"] = LYNX_DEVICE_TYPE;
+  doc["fw"] = LYNX_FIRMWARE_VERSION;
+  doc["hw"] = LYNX_HW_REVISION;
+  String name;
+  nvs::getDisplayName(name);
+  doc["name"] = name;
+  String location;
+  nvs::getLocation(location);
+  doc["location"] = location;
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
+
+void notifyStatus() {
+  if (!g_statusChar) {
+    return;
+  }
+  const String json = buildStatusJson();
+  g_statusChar->setValue(json.c_str());
+  g_statusChar->notify();
+}
+
+class ProvisionCallbacks : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* characteristic) override {
+    const std::string value = characteristic->getValue();
+    if (value.empty()) {
+      g_provisioningState = "error";
+      notifyStatus();
+      return;
+    }
+
+    JsonDocument doc;
+    if (deserializeJson(doc, value.c_str())) {
+      Serial.println(F("[ble] provision JSON parse error"));
+      g_provisioningState = "error";
+      notifyStatus();
+      return;
+    }
+
+    const String ssid = doc["wifi_ssid"] | "";
+    const String pass = doc["wifi_password"] | "";
+    if (ssid.length() == 0) {
+      Serial.println(F("[ble] provision missing wifi_ssid"));
+      g_provisioningState = "error";
+      notifyStatus();
+      return;
+    }
+
+    g_provisioningState = "joining";
+    notifyStatus();
+
+    nvs::setWifi(ssid, pass);
+
+    if (!doc["device_token"].isNull()) {
+      const String token = doc["device_token"].as<String>();
+      if (token.length() > 0) {
+        nvs::setDeviceToken(token);
+        nvs::setOwnerBound(true);
+      }
+    }
+    if (!doc["api_base"].isNull()) {
+      const String base = doc["api_base"].as<String>();
+      if (base.length() > 0) {
+        nvs::setApiBase(base);
+      }
+    }
+    if (!doc["device_id"].isNull()) {
+      const String id = doc["device_id"].as<String>();
+      if (id.length() > 0) {
+        String existing;
+        if (!nvs::getDeviceId(existing) || existing.length() == 0 ||
+            existing.equalsIgnoreCase(id)) {
+          nvs::setDeviceId(id);
+        } else {
+          Serial.println(F("[ble] device_id mismatch — ignored"));
+        }
+      }
+    }
+    if (!doc["serial"].isNull()) {
+      const String serial = doc["serial"].as<String>();
+      if (serial.length() > 0) {
+        nvs::setSerial(serial);
+      }
+    }
+    if (!doc["name"].isNull()) {
+      nvs::setDisplayName(doc["name"].as<String>());
+    }
+    if (!doc["location"].isNull()) {
+      nvs::setLocation(doc["location"].as<String>());
+    }
+
+    g_provisionReceived = true;
+    g_provisioningState = "done";
+    notifyStatus();
+    Serial.printf("[ble] provision stored ssid=%s — restarting into STA\n", ssid.c_str());
+    delay(400);
+    ESP.restart();
+  }
+};
+
+class ServerCallbacks : public NimBLEServerCallbacks {
+  void onConnect(NimBLEServer* server) override {
+    (void)server;
+    Serial.println(F("[ble] central connected"));
+    g_provisioningState = "ready";
+    notifyStatus();
+  }
+
+  void onDisconnect(NimBLEServer* server) override {
+    (void)server;
+    Serial.println(F("[ble] central disconnected — advertising"));
+    NimBLEDevice::startAdvertising();
+  }
+};
+
+ProvisionCallbacks g_provisionCbs;
+ServerCallbacks g_serverCbs;
+
+}  // namespace
+
+bool begin() {
+  g_advName = String(LYNX_BLE_NAME_PREFIX) + last4Suffix();
+  NimBLEDevice::init(g_advName.c_str());
+  NimBLEDevice::setPower(ESP_PWR_LVL_P9);
+
+  g_server = NimBLEDevice::createServer();
+  g_server->setCallbacks(&g_serverCbs);
+
+  NimBLEService* service = g_server->createService(LYNX_BLE_SERVICE_UUID);
+
+  g_statusChar = service->createCharacteristic(
+      LYNX_BLE_CHAR_STATUS_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+  g_statusChar->setValue(buildStatusJson().c_str());
+
+  NimBLECharacteristic* provisionChar = service->createCharacteristic(
+      LYNX_BLE_CHAR_PROVISION_UUID,
+      NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
+  provisionChar->setCallbacks(&g_provisionCbs);
+
+  g_infoChar = service->createCharacteristic(LYNX_BLE_CHAR_INFO_UUID, NIMBLE_PROPERTY::READ);
+  g_infoChar->setValue(buildInfoJson().c_str());
+
+  service->start();
+
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  adv->addServiceUUID(LYNX_BLE_SERVICE_UUID);
+  adv->setName(g_advName.c_str());
+  adv->setScanResponse(true);
+  NimBLEDevice::startAdvertising();
+
+  g_started = true;
+  g_provisioningState = hasStoredWifi() ? "idle" : "ready";
+  Serial.printf("[ble] advertising name=%s service=%s\n", g_advName.c_str(),
+                LYNX_BLE_SERVICE_UUID);
+  return true;
+}
+
+void loop() {
+  if (!g_started) {
+    return;
+  }
+  const uint32_t now = millis();
+  if (now - g_lastStatusNotifyMs >= 5000) {
+    g_lastStatusNotifyMs = now;
+    if (g_infoChar) {
+      g_infoChar->setValue(buildInfoJson().c_str());
+    }
+    if (g_statusChar) {
+      g_statusChar->setValue(buildStatusJson().c_str());
+    }
+  }
+}
+
+bool provisionReceived() {
+  return g_provisionReceived;
+}
+
+String advertisedName() {
+  return g_advName;
+}
+
+}  // namespace ble
+}  // namespace lynx

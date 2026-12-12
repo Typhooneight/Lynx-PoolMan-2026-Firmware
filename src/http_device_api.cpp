@@ -1,0 +1,306 @@
+#include "http_device_api.h"
+
+#include <ArduinoJson.h>
+#include <HTTPClient.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+
+#include "config.h"
+#include "nvs_store.h"
+#include "wifi_manager.h"
+
+namespace lynx {
+namespace http_api {
+namespace {
+
+WiFiClientSecure g_tls;
+bool g_insecureTls = true;
+constexpr uint16_t kHttpTimeoutMs = 12000;
+
+String apiBase() {
+  String base;
+  nvs::getApiBase(base);
+  if (base.length() == 0) {
+    base = LYNX_DEFAULT_API_BASE;
+  }
+  while (base.endsWith("/")) {
+    base.remove(base.length() - 1);
+  }
+  if (base.endsWith("/api")) {
+    base.remove(base.length() - 4);
+  }
+  return base;
+}
+
+bool identity(String& deviceId, String& token) {
+  if (!nvs::getDeviceId(deviceId) || deviceId.length() == 0) {
+    return false;
+  }
+  if (!nvs::getDeviceToken(token) || token.length() == 0) {
+    return false;
+  }
+  return true;
+}
+
+void applyAuth(HTTPClient& http, const String& deviceId, const String& token, bool withJsonBody) {
+  http.addHeader(F("Authorization"), String(F("Bearer ")) + token);
+  http.addHeader(F("X-Device-Id"), deviceId);
+  http.addHeader(F("X-Device-Token"), token);
+  if (withJsonBody) {
+    http.addHeader(F("Content-Type"), F("application/json"));
+  }
+  http.addHeader(F("Connection"), F("close"));
+}
+
+uint64_t nowMs() {
+  return (uint64_t)millis();
+}
+
+String buildStateJson(const pool::Snapshot& snap, bool heartbeat, const String& deviceId) {
+  JsonDocument doc;
+  doc["v"] = LYNX_API_PAYLOAD_V;
+  doc["device_id"] = deviceId;
+  doc["device_type"] = LYNX_DEVICE_TYPE;
+  doc["ts"] = nowMs();
+  doc["online"] = true;
+  doc["firmware_version"] = LYNX_FIRMWARE_VERSION;
+  doc["name"] = snap.name;
+  doc["location"] = snap.location;
+
+  JsonObject pump = doc["pump"].to<JsonObject>();
+  pump["mode"] = pool::modeToString(snap.pumpMode);
+  pump["running"] = snap.pumpRunning;
+
+  JsonObject solar = doc["solar"].to<JsonObject>();
+  solar["mode"] = pool::modeToString(snap.solarMode);
+  solar["running"] = snap.solarRunning;
+
+  JsonObject light = doc["light"].to<JsonObject>();
+  light["on"] = snap.lightOn;
+  light["level"] = snap.lightLevel;
+
+  JsonObject temps = doc["temps"].to<JsonObject>();
+  if (snap.tempPoolValid) {
+    temps["pool_c"] = snap.tempPoolC;
+  } else {
+    temps["pool_c"] = nullptr;
+  }
+  if (snap.tempSolarValid) {
+    temps["solar_c"] = snap.tempSolarC;
+  } else {
+    temps["solar_c"] = nullptr;
+  }
+  if (snap.tempRoofValid) {
+    temps["roof_c"] = snap.tempRoofC;
+  } else {
+    temps["roof_c"] = nullptr;
+  }
+  if (snap.tempAmbientValid) {
+    temps["ambient_c"] = snap.tempAmbientC;
+  } else {
+    temps["ambient_c"] = nullptr;
+  }
+
+  if (heartbeat) {
+    doc["heartbeat"] = true;
+  }
+
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
+
+void resetTls() {
+  g_tls.stop();
+  if (g_insecureTls) {
+    g_tls.setInsecure();
+  }
+}
+
+bool beginRequest(HTTPClient& http, const String& url) {
+  resetTls();
+  http.setTimeout(kHttpTimeoutMs);
+  http.setReuse(false);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  if (!http.begin(g_tls, url)) {
+    Serial.printf("[http] begin failed url=%s\n", url.c_str());
+    return false;
+  }
+  return true;
+}
+
+void endRequest(HTTPClient& http) {
+  http.end();
+  g_tls.stop();
+}
+
+bool isSuccess(int code) {
+  return code == 200 || code == 204;
+}
+
+}  // namespace
+
+bool begin() {
+  resetTls();
+  Serial.printf("[http] Ace Host client ready (insecure=%d)\n", g_insecureTls ? 1 : 0);
+  Serial.printf("[http] api_base=%s\n", apiBase().c_str());
+  return true;
+}
+
+bool postState(const pool::Snapshot& snap, bool heartbeat) {
+  if (!wifi::isConnected()) {
+    return false;
+  }
+  String deviceId;
+  String token;
+  if (!identity(deviceId, token)) {
+    Serial.println(F("[http] postState skipped — missing device_id/token"));
+    return false;
+  }
+
+  const String url = apiBase() + F("/api/device/state");
+  const String body = buildStateJson(snap, heartbeat, deviceId);
+
+  HTTPClient http;
+  if (!beginRequest(http, url)) {
+    return false;
+  }
+  applyAuth(http, deviceId, token, true);
+  Serial.printf("[http] POST state (%u bytes) heartbeat=%d\n", (unsigned)body.length(),
+                heartbeat ? 1 : 0);
+  const int code = http.POST(body);
+  if (!isSuccess(code)) {
+    Serial.printf("[http] state → %d\n", code);
+  }
+  endRequest(http);
+  return isSuccess(code);
+}
+
+bool pollCmd(CmdResult& out, uint16_t waitMs) {
+  out.hasCommand = false;
+  out.commandId = "";
+  out.op = "";
+  out.payloadJson = "";
+
+  if (!wifi::isConnected()) {
+    return false;
+  }
+  String deviceId;
+  String token;
+  if (!identity(deviceId, token)) {
+    return false;
+  }
+
+  String url = apiBase() + F("/api/device/cmd?wait_ms=");
+  url += waitMs;
+  url += F("&limit=1");
+
+  HTTPClient http;
+  if (!beginRequest(http, url)) {
+    return false;
+  }
+  applyAuth(http, deviceId, token, false);
+  const int code = http.GET();
+  if (code == 204) {
+    endRequest(http);
+    return true;
+  }
+  if (code != 200) {
+    Serial.printf("[http] cmd poll → %d\n", code);
+    endRequest(http);
+    return false;
+  }
+
+  const String payload = http.getString();
+  endRequest(http);
+
+  JsonDocument doc;
+  if (deserializeJson(doc, payload)) {
+    Serial.println(F("[http] cmd JSON parse error"));
+    return false;
+  }
+
+  JsonArray commands = doc["commands"].as<JsonArray>();
+  if (commands.isNull() || commands.size() == 0) {
+    return true;
+  }
+  JsonObject cmd = commands[0];
+  out.hasCommand = true;
+  out.commandId = cmd["id"].as<String>();
+  out.op = cmd["op"].as<String>();
+  serializeJson(cmd["payload"], out.payloadJson);
+  Serial.printf("[http] cmd id=%s op=%s\n", out.commandId.c_str(), out.op.c_str());
+  return true;
+}
+
+bool postCmdAck(const String& commandId, const char* result, const char* errorMsg) {
+  if (!wifi::isConnected()) {
+    return false;
+  }
+  String deviceId;
+  String token;
+  if (!identity(deviceId, token)) {
+    return false;
+  }
+
+  JsonDocument doc;
+  doc["v"] = LYNX_API_PAYLOAD_V;
+  doc["device_id"] = deviceId;
+  JsonArray acks = doc["acks"].to<JsonArray>();
+  JsonObject a = acks.add<JsonObject>();
+  a["id"] = commandId;
+  a["ts"] = nowMs();
+  a["result"] = result;
+  if (errorMsg) {
+    a["error"] = errorMsg;
+  } else {
+    a["error"] = nullptr;
+  }
+  String body;
+  serializeJson(doc, body);
+
+  HTTPClient http;
+  const String url = apiBase() + F("/api/device/cmd/ack");
+  if (!beginRequest(http, url)) {
+    return false;
+  }
+  applyAuth(http, deviceId, token, true);
+  const int code = http.POST(body);
+  Serial.printf("[http] ack id=%s result=%s → %d\n", commandId.c_str(), result, code);
+  endRequest(http);
+  return isSuccess(code);
+}
+
+bool postLwt(const char* reason) {
+  if (!wifi::isConnected()) {
+    return false;
+  }
+  String deviceId;
+  String token;
+  if (!identity(deviceId, token)) {
+    return false;
+  }
+
+  JsonDocument doc;
+  doc["v"] = LYNX_API_PAYLOAD_V;
+  doc["device_id"] = deviceId;
+  doc["ts"] = nowMs();
+  doc["online"] = false;
+  doc["reason"] = reason ? reason : "shutdown";
+  String body;
+  serializeJson(doc, body);
+
+  HTTPClient http;
+  const String url = apiBase() + F("/api/device/lwt");
+  if (!beginRequest(http, url)) {
+    return false;
+  }
+  applyAuth(http, deviceId, token, true);
+  const int code = http.POST(body);
+  Serial.printf("[http] lwt reason=%s → %d\n", reason ? reason : "shutdown", code);
+  endRequest(http);
+  return isSuccess(code);
+}
+
+}  // namespace http_api
+}  // namespace lynx
