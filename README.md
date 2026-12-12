@@ -6,27 +6,29 @@ Talks to Ace Host at `https://www.typhooneight.com/lynx_led` using **MQTT-style 
 
 **Provisioning:** Bluetooth LE GATT (SSID + password + `device_token` + `api_base`). SoftAP is out of MVP.
 
-Pin map follows [Poolboy2026_hardware](https://github.com/Typhooneight/Poolboy2026_hardware) (`esp32s3-poolman-v1`). HTTPS/OTA/NVS patterns adapted from Lynx-LED-2026-Firmware.
+Pin map follows Andrew’s **Pool Man 2026 Test Hardware** sheet (`Hardware connections.pdf` — ESP32-S3 WROOM Dev Kit). Differs from the Poolboy PCB map in [Poolboy2026_hardware](https://github.com/Typhooneight/Poolboy2026_hardware); production PCB may diverge again. HTTPS/OTA/NVS patterns adapted from Lynx-LED-2026-Firmware.
 
 ---
 
-## Board & pins (MVP)
+## Board & pins (MVP — test hardware)
 
 | Net | GPIO | Role |
 |-----|------|------|
-| `SSR_MAIN` | 48 | Main pump dry contact (ASSR-1218) |
-| `SSR_SOLAR` | 43 | Solar pump dry contact |
-| `LIGHT_PWM` | 47 | 0–5 V pool light PWM |
-| `OW_POOL` | 41 | OneWire pool temp |
-| `OW_SOLAR` | 42 | OneWire solar return temp |
-| `ADC_THERM` | 4 | Solar roof NTC |
-| `DHT21_DATA` | 5 | Ambient |
-| `USER_BTN` | 45 | Hold ≥4s clears Wi‑Fi NVS |
-| `STAT_LED` | 46 | Status (active high) |
+| `SSR_MAIN` | 4 | Main filter pump |
+| `SSR_SOLAR` | 5 | Solar pump |
+| `LIGHT_PWM` | 6 | Light PWM |
+| `DHT21_DATA` | 38 | Ambient DHT21 |
+| `OW_POOL` | 47 | Dallas DS18B20 pool temp |
+| `OW_SOLAR` | 48 | Dallas DS18B20 solar return |
+| `ADC_THERM` | 7 | Solar roof thermistor (analog) |
+| `I2C_SDA` / `I2C_SCL` | 17 / 15 | DS3231 RTC |
+| `RTC_SQW` | 39 | RTC INT/SQW |
+| `USER_BTN` | 21 | Hold ≥4s clears Wi‑Fi NVS (*not in PDF — provisional*) |
+| `STAT_LED` | 2 | Status (*not in PDF — provisional*) |
 
-Out of MVP (defined, unused): Ethernet RMII, TFT/touch, HV board, voice, SoftAP, NRF24 (stub only).
+TFT/touch SPI (defined, unused in MVP): MISO 14, MOSI 11, SCLK 12, CS 10, DC 8, RST 9, TOUCH_CS 16, BL 13.
 
-**Confirm with Andrew** if PCB GPIO assignments change before fab.
+Out of MVP: Ethernet, HV board, voice, SoftAP, NRF24 (stub only), full TFT UI.
 
 ---
 
