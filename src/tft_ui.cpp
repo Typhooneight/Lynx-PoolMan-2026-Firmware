@@ -35,19 +35,14 @@ constexpr uint16_t COL_ON = 0x056A;       // teal button selected
 constexpr uint16_t COL_AUTO = 0x3A0F;     // indigo selected
 constexpr uint16_t COL_BTN = 0x2124;      // idle button
 
-// Backlight uses LEDc channel 1 (light PWM already owns channel 0).
-constexpr uint8_t kBlLedcChannel = 1;
-constexpr uint32_t kBlLedcFreq = 5000;
-constexpr uint8_t kBlLedcBits = 8;
-constexpr uint8_t kBlDuty = 200;  // ~78%
-
 // Touch raw → screen map (typical ILI9341 + XPT2046; tweak on hardware).
 constexpr int16_t TOUCH_X_MIN = 200;
 constexpr int16_t TOUCH_X_MAX = 3800;
 constexpr int16_t TOUCH_Y_MIN = 240;
 constexpr int16_t TOUCH_Y_MAX = 3800;
 
-Adafruit_ILI9341 g_tft(LYNX_TFT_CS, LYNX_TFT_DC, LYNX_TFT_RST);
+// Hardware SPI bus (pins set in begin via SPI.begin).
+Adafruit_ILI9341 g_tft(&SPI, LYNX_TFT_DC, LYNX_TFT_CS, LYNX_TFT_RST);
 XPT2046_Touchscreen g_ts(LYNX_TOUCH_CS);
 
 bool g_ready = false;
@@ -379,17 +374,24 @@ void handleTouch(int16_t x, int16_t y) {
 
 }  // namespace
 
-bool begin() {
-  SPI.begin(LYNX_TFT_SCLK, LYNX_TFT_MISO, LYNX_TFT_MOSI);
-
+void setBacklight(bool on) {
+  // Andrew PDF: TFT_BL GPIO13 PWM. Many 2.8" modules need a solid HIGH rail;
+  // LEDC PWM left some boards dark, so drive DC HIGH for MVP.
   pinMode(LYNX_TFT_BL, OUTPUT);
-  ledcSetup(kBlLedcChannel, kBlLedcFreq, kBlLedcBits);
-  ledcAttachPin(LYNX_TFT_BL, kBlLedcChannel);
-  ledcWrite(kBlLedcChannel, kBlDuty);
+  digitalWrite(LYNX_TFT_BL, on ? HIGH : LOW);
+}
+
+bool begin() {
+  SPI.begin(LYNX_TFT_SCLK, LYNX_TFT_MISO, LYNX_TFT_MOSI, LYNX_TFT_CS);
+
+  setBacklight(true);
 
   g_tft.begin();
   g_tft.setRotation(1);  // landscape 320×240
   g_tft.fillScreen(COL_BG);
+
+  // Re-assert after panel init — some modules glitch BL during SPI reset.
+  setBacklight(true);
 
   g_ts.begin();
   g_ts.setRotation(1);
@@ -398,7 +400,9 @@ bool begin() {
 
   g_ready = true;
   redrawNow();
-  Serial.println(F("[tft] ILI9341 + XPT2046 UI ready (320x240)"));
+  setBacklight(true);
+  Serial.printf("[tft] ILI9341 + XPT2046 UI ready (320x240) BL=GPIO%u HIGH\n",
+                (unsigned)LYNX_TFT_BL);
   return true;
 }
 
