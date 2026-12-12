@@ -22,3 +22,7 @@ include/secrets.h
 *.elf
 *.map
 dist/
+
+# Generated preview (header is source of truth)
+include/assets/splash_preview.png
+
