@@ -149,11 +149,13 @@ bool readTouch(int16_t& sx, int16_t& sy) {
     return false;
   }
   TS_Point p = g_ts.getPoint();
-  // Portrait raw → landscape screen (rotation 1).
-  sx = mapTouch(p.y, TOUCH_Y_MIN, TOUCH_Y_MAX, kW - 1);
-  sy = mapTouch(p.x, TOUCH_X_MIN, TOUCH_X_MAX, kH - 1);
-  // Flip Y for common module orientation.
-  sy = (kH - 1) - sy;
+  // Portrait raw → landscape, then +90° CW to match ILI9341 rotation 1 on this module.
+  const int16_t x = mapTouch(p.y, TOUCH_Y_MIN, TOUCH_Y_MAX, kW - 1);
+  int16_t y = mapTouch(p.x, TOUCH_X_MIN, TOUCH_X_MAX, kH - 1);
+  y = (int16_t)((kH - 1) - y);
+  // (x,y) clockwise 90° into landscape 320×240 (y-down).
+  sx = (int16_t)((int32_t)(kH - 1 - y) * (kW - 1) / (kH - 1));
+  sy = (int16_t)((int32_t)x * (kH - 1) / (kW - 1));
   return true;
 }
 
