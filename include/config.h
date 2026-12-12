@@ -5,7 +5,7 @@
  */
 
 #ifndef LYNX_FIRMWARE_VERSION
-#define LYNX_FIRMWARE_VERSION "0.1.2"
+#define LYNX_FIRMWARE_VERSION "0.1.3"
 #endif
 
 #ifndef LYNX_HW_REVISION

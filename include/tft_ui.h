@@ -12,6 +12,9 @@
 namespace lynx {
 namespace tft_ui {
 
+/** Drive TFT_BL (GPIO13) solid HIGH/LOW. Safe to call before begin(). */
+void setBacklight(bool on);
+
 bool begin();
 void loop();
 
