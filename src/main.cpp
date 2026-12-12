@@ -20,6 +20,7 @@
 #include "outputs.h"
 #include "pool_state.h"
 #include "temps.h"
+#include "tft_ui.h"
 #include "wifi_manager.h"
 
 #if defined(LYNX_HAVE_SECRETS)
@@ -143,6 +144,7 @@ void setup() {
   lynx::nrf24::beginStub();
   lynx::pool::begin();
   lynx::pool::restoreLastState();
+  lynx::tft_ui::begin();
 
   lynx::wifi::begin();
   const bool online = lynx::wifi::connectFromNvs();
@@ -166,6 +168,7 @@ void loop() {
   lynx::ble::loop();
   lynx::temps::loop();
   lynx::pool::loop();
+  lynx::tft_ui::loop();
 
   const uint32_t now = millis();
   const bool connected = lynx::wifi::isConnected();
