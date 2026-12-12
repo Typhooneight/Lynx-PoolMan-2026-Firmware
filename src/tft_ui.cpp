@@ -16,6 +16,8 @@
 #include "rtc_clock.h"
 #include "wifi_manager.h"
 
+#include "driver/gpio.h"
+
 namespace lynx {
 namespace tft_ui {
 namespace {
@@ -377,7 +379,9 @@ void runTouchCalibration() {
 }
 
 void showSplashAndMaybeCalibrate() {
+  setBacklight(true);
   g_tft.drawRGBBitmap(0, 0, SPLASH_RGB565, SPLASH_W, SPLASH_H);
+  setBacklight(true);
   g_tft.setTextColor(ILI9341_LIGHTGREY);
   g_tft.setTextSize(1);
   g_tft.setCursor(8, kH - 14);
@@ -390,7 +394,13 @@ void showSplashAndMaybeCalibrate() {
     delay(10);
     yield();
   }
+  uint32_t lastBlMs = start;
   while ((millis() - start) < kSplashMs) {
+    // Keep BL asserted — long SPI splash bursts have left some modules dark.
+    if ((millis() - lastBlMs) >= 500) {
+      setBacklight(true);
+      lastBlMs = millis();
+    }
     if (armed && g_ts.touched()) {
       Serial.println(F("[tft] splash tap — touch calibration"));
       delay(150);
@@ -399,6 +409,7 @@ void showSplashAndMaybeCalibrate() {
         yield();
       }
       runTouchCalibration();
+      setBacklight(true);
       return;
     }
     delay(20);
@@ -624,13 +635,19 @@ void handleTouch(int16_t x, int16_t y) {
 }  // namespace
 
 void setBacklight(bool on) {
-  // Andrew PDF: TFT_BL GPIO13 PWM. Many 2.8" modules need a solid HIGH rail;
-  // LEDC PWM left some boards dark, so drive DC HIGH for MVP.
+  // Andrew PDF: TFT_BL GPIO13. Many 2.8" modules need a solid HIGH rail;
+  // LEDC PWM left boards dark (#3). Also reclaim the pin from any leftover
+  // LEDC/GPIO matrix mux (pre-#3 image / partial OTA) before digitalWrite.
+  ledcDetachPin(LYNX_TFT_BL);
+  gpio_reset_pin(static_cast<gpio_num_t>(LYNX_TFT_BL));
   pinMode(LYNX_TFT_BL, OUTPUT);
   digitalWrite(LYNX_TFT_BL, on ? HIGH : LOW);
 }
 
 bool begin() {
+  // Light the panel before any SPI — BL must not depend on splash/UI success.
+  setBacklight(true);
+
   SPI.begin(LYNX_TFT_SCLK, LYNX_TFT_MISO, LYNX_TFT_MOSI, LYNX_TFT_CS);
 
   setBacklight(true);

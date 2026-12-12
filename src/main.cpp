@@ -139,6 +139,9 @@ void setup() {
   lynx::nvs::begin();
   seedDevIdentityFromSecrets();
 
+  // TFT_BL as early as possible (GPIO13 solid HIGH; reclaim from any LEDC mux).
+  lynx::tft_ui::setBacklight(true);
+
   lynx::outputs::begin();
   lynx::temps::begin();
   lynx::nrf24::beginStub();
