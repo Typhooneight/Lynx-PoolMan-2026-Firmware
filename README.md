@@ -94,10 +94,16 @@ Register on Ace Host with `"device_type": "lynx_poolman"`, `hw_revision`: `esp32
 
 ```bash
 ./scripts/package-release.sh 0.1.0
-# → dist/lynx-poolman-esp32s3-v0.1.0.bin + dist/manifest.json
+# → dist/lynx-poolman-esp32s3-v0.1.0.bin (OTA app @ 0x10000)
+# → dist/bootloader.bin, partitions.bin, boot_app0.bin
+# → dist/flash_parts.json  (Ace Host Admin Web Serial multi-part map)
+# → dist/manifest.json
+# → dist/*.factory.bin when esptool merge_bin is available
 ```
 
 Pushing a `v*` tag runs `.github/workflows/release-firmware.yml`.
+
+**USB flash:** Ace Host Admin Web Serial uses `flash_parts.json` (bootloader@0x0 + partitions@0x8000 + boot_app0@0xe000 + app@0x10000). Do **not** flash the OTA app `.bin` alone at `0x0`.
 
 ---
 
