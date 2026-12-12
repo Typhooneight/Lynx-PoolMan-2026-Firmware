@@ -37,6 +37,10 @@ jobs:
         with:
           files: |
             dist/lynx-poolman-esp32s3-v*.bin
+            dist/bootloader.bin
+            dist/partitions.bin
+            dist/boot_app0.bin
+            dist/flash_parts.json
             dist/manifest.json
           generate_release_notes: true
           fail_on_unmatched_files: true
