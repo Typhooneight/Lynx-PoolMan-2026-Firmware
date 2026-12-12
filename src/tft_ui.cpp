@@ -7,8 +7,10 @@
 #include <cstring>
 #include <math.h>
 
+#include "assets/splash_poolman.h"
 #include "config.h"
 #include "http_device_api.h"
+#include "hw_cal.h"
 #include "pins.h"
 #include "pool_state.h"
 #include "rtc_clock.h"
@@ -35,11 +37,14 @@ constexpr uint16_t COL_ON = 0x056A;       // teal button selected
 constexpr uint16_t COL_AUTO = 0x3A0F;     // indigo selected
 constexpr uint16_t COL_BTN = 0x2124;      // idle button
 
-// Touch raw → screen map (typical ILI9341 + XPT2046; tweak on hardware).
+// Fallback raw→screen map until per-device calibration is stored (pre-cal only).
 constexpr int16_t TOUCH_X_MIN = 200;
 constexpr int16_t TOUCH_X_MAX = 3800;
 constexpr int16_t TOUCH_Y_MIN = 240;
 constexpr int16_t TOUCH_Y_MAX = 3800;
+
+constexpr uint32_t kSplashMs = 4000;
+constexpr uint8_t kCalTargetSize = 15;
 
 // Hardware SPI bus (pins set in begin via SPI.begin).
 Adafruit_ILI9341 g_tft(&SPI, LYNX_TFT_DC, LYNX_TFT_CS, LYNX_TFT_RST);
@@ -49,6 +54,16 @@ bool g_ready = false;
 uint32_t g_lastDrawMs = 0;
 uint32_t g_lastTouchMs = 0;
 bool g_touchDown = false;
+
+// TFT_eSPI-compatible touch calibration (see Touch_calibrate.ino / setTouch).
+uint16_t g_calX0 = 1;
+uint16_t g_calX1 = 1;
+uint16_t g_calY0 = 1;
+uint16_t g_calY1 = 1;
+bool g_calRotate = false;
+bool g_calInvertX = false;
+bool g_calInvertY = false;
+bool g_calValid = false;
 
 // Cached UI fingerprint — redraw only when something visible changes.
 struct UiFinger {
@@ -144,17 +159,251 @@ int16_t mapTouch(int16_t v, int16_t inMin, int16_t inMax, int16_t outMax) {
   return (int16_t)(((int32_t)(v - inMin) * outMax) / (inMax - inMin));
 }
 
-bool readTouch(int16_t& sx, int16_t& sy) {
+void applyTouchCal(const hw_cal::TouchCal& cal) {
+  g_calX0 = cal.data[0] ? cal.data[0] : 1;
+  g_calX1 = cal.data[1] ? cal.data[1] : 1;
+  g_calY0 = cal.data[2] ? cal.data[2] : 1;
+  g_calY1 = cal.data[3] ? cal.data[3] : 1;
+  g_calRotate = (cal.data[4] & 0x01) != 0;
+  g_calInvertX = (cal.data[4] & 0x02) != 0;
+  g_calInvertY = (cal.data[4] & 0x04) != 0;
+  g_calValid = cal.valid;
+}
+
+void convertRawXY(uint16_t& x, uint16_t& y) {
+  // Mirrors TFT_eSPI::convertRawXY for calData[5] from calibrateTouch / setTouch.
+  const uint16_t xTmp = x;
+  const uint16_t yTmp = y;
+  uint16_t xx;
+  uint16_t yy;
+  if (!g_calRotate) {
+    xx = (uint16_t)(((int32_t)(xTmp - g_calX0) * kW) / g_calX1);
+    yy = (uint16_t)(((int32_t)(yTmp - g_calY0) * kH) / g_calY1);
+  } else {
+    xx = (uint16_t)(((int32_t)(yTmp - g_calX0) * kW) / g_calX1);
+    yy = (uint16_t)(((int32_t)(xTmp - g_calY0) * kH) / g_calY1);
+  }
+  if (g_calInvertX) {
+    xx = (uint16_t)(kW - xx);
+  }
+  if (g_calInvertY) {
+    yy = (uint16_t)(kH - yy);
+  }
+  x = xx;
+  y = yy;
+}
+
+bool readRawTouch(uint16_t& rx, uint16_t& ry) {
   if (!g_ts.touched()) {
     return false;
   }
-  TS_Point p = g_ts.getPoint();
-  // Portrait raw → landscape screen (rotation 1).
-  sx = mapTouch(p.y, TOUCH_Y_MIN, TOUCH_Y_MAX, kW - 1);
-  sy = mapTouch(p.x, TOUCH_X_MIN, TOUCH_X_MAX, kH - 1);
-  // Flip Y for common module orientation.
-  sy = (kH - 1) - sy;
+  const TS_Point p = g_ts.getPoint();
+  if (p.z < 200) {
+    return false;
+  }
+  rx = (uint16_t)p.x;
+  ry = (uint16_t)p.y;
   return true;
+}
+
+bool readTouch(int16_t& sx, int16_t& sy) {
+  uint16_t rx = 0;
+  uint16_t ry = 0;
+  if (!readRawTouch(rx, ry)) {
+    return false;
+  }
+  if (g_calValid) {
+    convertRawXY(rx, ry);
+    if (rx >= (uint16_t)kW || ry >= (uint16_t)kH) {
+      return false;
+    }
+    sx = (int16_t)rx;
+    sy = (int16_t)ry;
+    return true;
+  }
+  // Pre-calibration fallback (pre-CW90 map — calibration is the real fix).
+  sx = mapTouch((int16_t)ry, TOUCH_Y_MIN, TOUCH_Y_MAX, kW - 1);
+  sy = mapTouch((int16_t)rx, TOUCH_X_MIN, TOUCH_X_MAX, kH - 1);
+  sy = (int16_t)((kH - 1) - sy);
+  return true;
+}
+
+bool waitRawTouchSample(uint16_t& rx, uint16_t& ry) {
+  // Average 8 stable samples (TFT_eSPI calibrateTouch style).
+  uint32_t sumX = 0;
+  uint32_t sumY = 0;
+  uint8_t got = 0;
+  while (got < 8) {
+    uint16_t x = 0;
+    uint16_t y = 0;
+    if (!readRawTouch(x, y)) {
+      delay(5);
+      yield();
+      continue;
+    }
+    sumX += x;
+    sumY += y;
+    ++got;
+    delay(10);
+    yield();
+  }
+  rx = (uint16_t)(sumX / 8);
+  ry = (uint16_t)(sumY / 8);
+  // Wait for release.
+  const uint32_t start = millis();
+  while (g_ts.touched() && (millis() - start) < 3000) {
+    delay(10);
+    yield();
+  }
+  delay(200);
+  return true;
+}
+
+void drawCalCorner(uint8_t corner, uint16_t color) {
+  const int16_t s = kCalTargetSize;
+  switch (corner) {
+    case 0:  // top-left
+      g_tft.drawLine(0, 0, 0, s, color);
+      g_tft.drawLine(0, 0, s, 0, color);
+      g_tft.drawLine(0, 0, s, s, color);
+      break;
+    case 1:  // bottom-left
+      g_tft.drawLine(0, kH - s - 1, 0, kH - 1, color);
+      g_tft.drawLine(0, kH - 1, s, kH - 1, color);
+      g_tft.drawLine(s, kH - s - 1, 0, kH - 1, color);
+      break;
+    case 2:  // top-right
+      g_tft.drawLine(kW - s - 1, 0, kW - 1, 0, color);
+      g_tft.drawLine(kW - s - 1, s, kW - 1, 0, color);
+      g_tft.drawLine(kW - 1, s, kW - 1, 0, color);
+      break;
+    case 3:  // bottom-right
+      g_tft.drawLine(kW - s - 1, kH - s - 1, kW - 1, kH - 1, color);
+      g_tft.drawLine(kW - 1, kH - 1 - s, kW - 1, kH - 1, color);
+      g_tft.drawLine(kW - 1 - s, kH - 1, kW - 1, kH - 1, color);
+      break;
+    default:
+      break;
+  }
+}
+
+void runTouchCalibration() {
+  // Port of TFT_eSPI::calibrateTouch for Adafruit ILI9341 + XPT2046.
+  int32_t values[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+
+  g_tft.fillScreen(ILI9341_BLACK);
+  g_tft.setTextColor(ILI9341_WHITE, ILI9341_BLACK);
+  g_tft.setTextSize(1);
+  g_tft.setCursor(20, 0);
+  g_tft.println(F("Touch corners as indicated"));
+
+  for (uint8_t i = 0; i < 4; ++i) {
+    g_tft.fillRect(0, 0, kCalTargetSize + 1, kCalTargetSize + 1, ILI9341_BLACK);
+    g_tft.fillRect(0, kH - kCalTargetSize - 1, kCalTargetSize + 1, kCalTargetSize + 1, ILI9341_BLACK);
+    g_tft.fillRect(kW - kCalTargetSize - 1, 0, kCalTargetSize + 1, kCalTargetSize + 1, ILI9341_BLACK);
+    g_tft.fillRect(kW - kCalTargetSize - 1, kH - kCalTargetSize - 1, kCalTargetSize + 1, kCalTargetSize + 1,
+                   ILI9341_BLACK);
+    drawCalCorner(i, ILI9341_MAGENTA);
+    if (i > 0) {
+      delay(1000);
+    }
+    uint16_t rx = 0;
+    uint16_t ry = 0;
+    waitRawTouchSample(rx, ry);
+    values[i * 2] = rx;
+    values[i * 2 + 1] = ry;
+    Serial.printf("[tft] cal corner %u raw=%u,%u\n", (unsigned)i, rx, ry);
+  }
+
+  hw_cal::TouchCal cal{};
+  bool rotate = false;
+  if (abs(values[0] - values[2]) > abs(values[1] - values[3])) {
+    rotate = true;
+    cal.data[0] = (uint16_t)((values[1] + values[3]) / 2);
+    cal.data[1] = (uint16_t)((values[5] + values[7]) / 2);
+    cal.data[2] = (uint16_t)((values[0] + values[4]) / 2);
+    cal.data[3] = (uint16_t)((values[2] + values[6]) / 2);
+  } else {
+    cal.data[0] = (uint16_t)((values[0] + values[2]) / 2);
+    cal.data[1] = (uint16_t)((values[4] + values[6]) / 2);
+    cal.data[2] = (uint16_t)((values[1] + values[5]) / 2);
+    cal.data[3] = (uint16_t)((values[3] + values[7]) / 2);
+  }
+
+  bool invertX = false;
+  if (cal.data[0] > cal.data[1]) {
+    const uint16_t t = cal.data[0];
+    cal.data[0] = cal.data[1];
+    cal.data[1] = t;
+    invertX = true;
+  }
+  bool invertY = false;
+  if (cal.data[2] > cal.data[3]) {
+    const uint16_t t = cal.data[2];
+    cal.data[2] = cal.data[3];
+    cal.data[3] = t;
+    invertY = true;
+  }
+
+  cal.data[1] = (uint16_t)(cal.data[1] - cal.data[0]);
+  cal.data[3] = (uint16_t)(cal.data[3] - cal.data[2]);
+  if (cal.data[0] == 0) {
+    cal.data[0] = 1;
+  }
+  if (cal.data[1] == 0) {
+    cal.data[1] = 1;
+  }
+  if (cal.data[2] == 0) {
+    cal.data[2] = 1;
+  }
+  if (cal.data[3] == 0) {
+    cal.data[3] = 1;
+  }
+  cal.data[4] = (uint16_t)((rotate ? 1 : 0) | (invertX ? 2 : 0) | (invertY ? 4 : 0));
+  cal.valid = true;
+
+  applyTouchCal(cal);
+  hw_cal::saveTouch(cal);
+
+  g_tft.fillScreen(ILI9341_BLACK);
+  g_tft.setTextColor(ILI9341_GREEN, ILI9341_BLACK);
+  g_tft.setCursor(20, 20);
+  g_tft.println(F("Calibration complete!"));
+  g_tft.setTextColor(ILI9341_WHITE, ILI9341_BLACK);
+  g_tft.setCursor(20, 40);
+  g_tft.printf("cal={%u,%u,%u,%u,%u}", cal.data[0], cal.data[1], cal.data[2], cal.data[3],
+               cal.data[4]);
+  delay(1500);
+}
+
+void showSplashAndMaybeCalibrate() {
+  g_tft.drawRGBBitmap(0, 0, SPLASH_RGB565, SPLASH_W, SPLASH_H);
+  g_tft.setTextColor(ILI9341_LIGHTGREY);
+  g_tft.setTextSize(1);
+  g_tft.setCursor(8, kH - 14);
+  g_tft.print(F("Tap to calibrate touch"));
+
+  const uint32_t start = millis();
+  bool armed = true;
+  // Ignore touch already held at entry.
+  while (g_ts.touched() && (millis() - start) < 500) {
+    delay(10);
+    yield();
+  }
+  while ((millis() - start) < kSplashMs) {
+    if (armed && g_ts.touched()) {
+      Serial.println(F("[tft] splash tap — touch calibration"));
+      delay(150);
+      while (g_ts.touched()) {
+        delay(10);
+        yield();
+      }
+      runTouchCalibration();
+      return;
+    }
+    delay(20);
+    yield();
+  }
 }
 
 bool hit(const Btn& b, int16_t x, int16_t y) {
@@ -388,21 +637,33 @@ bool begin() {
 
   g_tft.begin();
   g_tft.setRotation(1);  // landscape 320×240
-  g_tft.fillScreen(COL_BG);
 
   // Re-assert after panel init — some modules glitch BL during SPI reset.
   setBacklight(true);
 
   g_ts.begin();
-  g_ts.setRotation(1);
+  // Keep touch rotation 0 — calibration maps raw → landscape screen coords.
+  g_ts.setRotation(0);
+
+  hw_cal::begin();
+  hw_cal::TouchCal cal{};
+  if (hw_cal::loadTouch(cal)) {
+    applyTouchCal(cal);
+    Serial.printf("[tft] touch cal loaded {%u,%u,%u,%u,%u}\n", cal.data[0], cal.data[1],
+                  cal.data[2], cal.data[3], cal.data[4]);
+  } else {
+    Serial.println(F("[tft] no touch cal — tap splash to calibrate"));
+  }
+
+  showSplashAndMaybeCalibrate();
 
   rtc_clock::begin();
 
   g_ready = true;
   redrawNow();
   setBacklight(true);
-  Serial.printf("[tft] ILI9341 + XPT2046 UI ready (320x240) BL=GPIO%u HIGH\n",
-                (unsigned)LYNX_TFT_BL);
+  Serial.printf("[tft] ILI9341 + XPT2046 UI ready (320x240) BL=GPIO%u cal=%s\n",
+                (unsigned)LYNX_TFT_BL, g_calValid ? "yes" : "default");
   return true;
 }
 
