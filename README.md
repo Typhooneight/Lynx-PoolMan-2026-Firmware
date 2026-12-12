@@ -26,9 +26,10 @@ Pin map follows Andrew’s **Pool Man 2026 Test Hardware** sheet (`Hardware conn
 | `USER_BTN` | 21 | Hold ≥4s clears Wi‑Fi NVS (*not in PDF — provisional*) |
 | `STAT_LED` | 2 | Status (*not in PDF — provisional*) |
 
-TFT/touch SPI (defined, unused in MVP): MISO 14, MOSI 11, SCLK 12, CS 10, DC 8, RST 9, TOUCH_CS 16, BL 13.
+TFT/touch SPI (local UI): MISO 14, MOSI 11, SCLK 12, CS 10, DC 8, RST 9, TOUCH_CS 16, BL 13 (PWM).  
+DS3231 RTC on I2C for the on-screen clock when present.
 
-Out of MVP: Ethernet, HV board, voice, SoftAP, NRF24 (stub only), full TFT UI.
+Out of MVP: Ethernet, HV board, voice, SoftAP, NRF24 (stub only), full timer UI.
 
 ---
 
@@ -109,6 +110,15 @@ src/       main + modules
 scripts/   package-release.sh
 .github/   release-firmware.yml
 ```
+
+## Local TFT UI
+
+2.8″ 320×240 ILI9341 + XPT2046 resistive touch (`src/tft_ui.cpp`):
+
+- Pump / solar Off·On·Auto (writes `pool_state`, persists NVS, posts Ace Host state when online)
+- Light Off·On and level ±10%
+- Temps read-only, Online/Offline + fw version (OTA idle until `ota_nudge`)
+- Name + location from NVS; clock from DS3231 when present
 
 ## Non-goals (MVP)
 

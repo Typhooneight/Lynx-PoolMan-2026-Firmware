@@ -9,7 +9,7 @@
  * production PCB may re-align later — keep this file as the wired Dev Kit map.
  *
  * MVP uses: SSR_MAIN, SSR_SOLAR, LIGHT_PWM, temp sensors, USER_BTN, STAT_LED.
- * TFT / touch / RTC defined for future UI; not driven in MVP firmware loop.
+ * TFT / touch / RTC driven by tft_ui + rtc_clock (local control surface).
  */
 
 #include <Arduino.h>
@@ -62,7 +62,7 @@
 #define LYNX_RTC_SQW_PIN 39  // RTC_INT_SQW
 #endif
 
-// ---- TFT + resistive touch (SPI) — out of MVP drive, defined for bring-up ----
+// ---- TFT + resistive touch (SPI) — 2.8" ILI9341 + XPT2046 ----
 #ifndef LYNX_TFT_MISO
 #define LYNX_TFT_MISO 14
 #endif
