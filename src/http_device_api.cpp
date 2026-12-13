@@ -45,6 +45,7 @@ String apiBase() {
   if (base.endsWith("/api")) {
     base.remove(base.length() - 4);
   }
+  base.replace(F("/lynx_led"), F("/lynxdevices"));
   return base;
 }
 
