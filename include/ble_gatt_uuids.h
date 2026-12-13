@@ -53,7 +53,7 @@
  *     "serial": "...",
  *     "device_id": "...",
  *     "device_type": "lynx_poolman",
- *     "fw": "0.1.14",
+ *     "fw": "0.1.15",
  *     "has_wifi": true|false,
  *     "wifi_connected": true|false,
  *     "has_token": true|false,

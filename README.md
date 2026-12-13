@@ -61,7 +61,7 @@ Out of MVP: Ethernet, HV board, voice, NRF24 (stub only), full timer UI.
 | Info (Read) | `6e400004-b5a3-f393-e0a9-e50e24dcca9e` |
 | Factory identity (Read/Write) | `6e400005-b5a3-f393-e0a9-e50e24dcca9e` — serial + `qr_payload` |
 
-Provision path notes (v0.1.14+): SoftAP pauses while a BLE central is connected; ATT MTU requested at 517; provision char is write-with-response only so large credential JSON can fragment.
+Provision path notes (v0.1.15+): SoftAP is deferred ~45s when Wi‑Fi creds are missing so BLE GAP can advertise; SoftAP pauses (gentle, no Wi‑Fi radio reset) while BLE needs the radio; ADV puts the service UUID in the primary packet and `Lynx PoolMan-{last4}` in the scan response; ATT MTU 517; provision char is write-with-response only.
 
 Provision write JSON (owner claim / Wi‑Fi):
 
