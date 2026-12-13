@@ -12,6 +12,13 @@
  *   }
  *
  * Optional keys (stored when present): "device_id", "serial", "name", "location".
+ * Prefer Factory characteristic for serial/QR (write-once identity); Provision
+ * serial is accepted only when factory serial is still empty.
+ *
+ * Factory characteristic (read/write) UTF-8 JSON — Admin pre-provisioning:
+ *   Write: { "serial":"…", "qr_url":"https://…/claim?…", "device_id":"…" }
+ *   Read:  { "serial":"…", "qr_url":"…", "device_id":"…", "has_cal":bool, "fw":"…" }
+ * SoftAP is not used.
  *
  * Status characteristic (read/notify) UTF-8 JSON:
  *   {
@@ -40,3 +47,6 @@
 
 // Device info snapshot — Read (serial, device_id, device_type, fw, hw)
 #define LYNX_BLE_CHAR_INFO_UUID "6e400004-b5a3-f393-e0a9-e50e24dcca9e"
+
+// Factory identity — Read + Write (serial write-once, qr_url, device_id)
+#define LYNX_BLE_CHAR_FACTORY_UUID "6e400005-b5a3-f393-e0a9-e50e24dcca9e"

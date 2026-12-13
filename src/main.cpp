@@ -13,6 +13,8 @@
 
 #include "ble_provisioner.h"
 #include "config.h"
+#include "factory_console.h"
+#include "factory_store.h"
 #include "http_device_api.h"
 #include "nrf24_stub.h"
 #include "nvs_store.h"
@@ -136,8 +138,12 @@ void setup() {
   Serial.printf("fw=%s hw=%s type=%s\n", LYNX_FIRMWARE_VERSION, LYNX_HW_REVISION,
                 LYNX_DEVICE_TYPE);
 
+  // Durable identity/cal first (nvs_fact), then runtime Wi‑Fi/token NVS.
+  lynx::factory::begin();
   lynx::nvs::begin();
+  lynx::factory::migrateFromLegacyIfNeeded();
   seedDevIdentityFromSecrets();
+  lynx::factory_console::begin();
 
   // TFT_BL as early as possible (GPIO13 solid HIGH; reclaim from any LEDC mux).
   lynx::tft_ui::setBacklight(true);
@@ -167,6 +173,7 @@ void setup() {
 }
 
 void loop() {
+  lynx::factory_console::loop();
   lynx::wifi::loop();
   lynx::ble::loop();
   lynx::temps::loop();

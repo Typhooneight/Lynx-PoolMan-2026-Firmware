@@ -3,6 +3,7 @@
 #include <Preferences.h>
 
 #include "config.h"
+#include "factory_store.h"
 
 namespace lynx {
 namespace nvs {
@@ -43,12 +44,13 @@ void factoryResetKeepIdentity() {
   if (!g_ready) {
     return;
   }
-  const String serial = g_prefs.getString("serial", "");
-  const String deviceId = g_prefs.getString("device_id", "");
-  g_prefs.clear();
-  if (serial.length()) {
-    g_prefs.putString("serial", serial);
+  // Serial / factory device_id live in nvs_fact and are not touched here.
+  // Keep a runtime device_id copy only if factory has none yet (legacy).
+  String deviceId;
+  if (!factory::getDeviceId(deviceId) || deviceId.length() == 0) {
+    deviceId = g_prefs.getString("device_id", "");
   }
+  g_prefs.clear();
   if (deviceId.length()) {
     g_prefs.putString("device_id", deviceId);
   }
@@ -60,21 +62,24 @@ void factoryResetKeepIdentity() {
 }
 
 bool getSerial(String& out) {
-  out = g_prefs.getString("serial", "");
-  return out.length() > 0;
+  return factory::getSerial(out);
 }
 
 bool setSerial(const String& serial) {
-  g_prefs.putString("serial", serial);
-  return true;
+  return factory::setSerialIfEmpty(serial);
 }
 
 bool getDeviceId(String& out) {
+  if (factory::getDeviceId(out) && out.length() > 0) {
+    return true;
+  }
   out = g_prefs.getString("device_id", "");
   return out.length() > 0;
 }
 
 bool setDeviceId(const String& deviceId) {
+  // Prefer durable factory write-once; also mirror into runtime for older paths.
+  factory::setDeviceIdIfEmpty(deviceId);
   g_prefs.putString("device_id", deviceId);
   return true;
 }
