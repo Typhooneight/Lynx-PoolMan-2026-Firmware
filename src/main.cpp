@@ -18,6 +18,7 @@
 #include "http_device_api.h"
 #include "nrf24_stub.h"
 #include "nvs_store.h"
+#include "ota_auto_check.h"
 #include "ota_update.h"
 #include "outputs.h"
 #include "pool_state.h"
@@ -186,6 +187,7 @@ void setup() {
   lynx::ble::begin();
 
   lynx::http_api::begin();
+  lynx::ota_auto::begin();
   if (online) {
     lynx::http_api::postState(lynx::pool::snapshot(), false);
     lynx::http_api::syncConnectionStatus(true);
@@ -234,6 +236,15 @@ void loop() {
     if (now - g_lastHeartbeatMs >= LYNX_HEARTBEAT_MS) {
       g_lastHeartbeatMs = now;
       lynx::http_api::postState(lynx::pool::snapshot(), true);
+    }
+
+    const lynx::ota::Outcome autoOta = lynx::ota_auto::loopTick();
+    if (autoOta.result == lynx::ota::Result::OkReboot) {
+      lynx::http_api::postState(lynx::pool::snapshot(), false);
+      lynx::http_api::postLwt("reboot");
+      delay(250);
+      Serial.println(F("[ota-auto] reboot into new firmware"));
+      ESP.restart();
     }
   }
 

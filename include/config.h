@@ -36,7 +36,33 @@
 
 /** Default Ace Host API base (no trailing slash, no /api suffix). Overridable via BLE / NVS / secrets.h. */
 #ifndef LYNX_DEFAULT_API_BASE
-#define LYNX_DEFAULT_API_BASE "https://www.typhooneight.com/lynx_led"
+#define LYNX_DEFAULT_API_BASE "https://www.typhooneight.com/lynxdevices"
+#endif
+
+/**
+ * This product’s public GitHub firmware repo (owner/name).
+ * Auto OTA polls Releases here when Ace Host has no pin/hold/force target.
+ */
+#ifndef LYNX_FIRMWARE_GITHUB_OWNER
+#define LYNX_FIRMWARE_GITHUB_OWNER "Typhooneight"
+#endif
+#ifndef LYNX_FIRMWARE_GITHUB_REPO
+#define LYNX_FIRMWARE_GITHUB_REPO "Lynx-PoolMan-2026-Firmware"
+#endif
+
+/** Delay after STA up before first Auto GitHub OTA check (ms). */
+#ifndef LYNX_OTA_AUTO_FIRST_MS
+#define LYNX_OTA_AUTO_FIRST_MS 120000
+#endif
+
+/** Success interval between Auto GitHub OTA checks (ms) — rate-limit. */
+#ifndef LYNX_OTA_AUTO_INTERVAL_MS
+#define LYNX_OTA_AUTO_INTERVAL_MS 21600000
+#endif
+
+/** Retry delay after a soft Auto OTA failure (ms). */
+#ifndef LYNX_OTA_AUTO_RETRY_MS
+#define LYNX_OTA_AUTO_RETRY_MS 3600000
 #endif
 
 /** Payload schema version (mqtt-style-http-api). */
