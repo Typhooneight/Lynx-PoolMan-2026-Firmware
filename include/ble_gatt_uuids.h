@@ -3,8 +3,8 @@
  * Lynx PoolMan BLE GATT UUIDs — shared constants for firmware + iOS
  * `BLEProvisionClient` / `BLEGattUUIDs`.
  *
- * Advertised name: Lynx-{last4 of serial} (Ace Host claim ble_name_prefix = "Lynx-").
- * Default display name (NVS / Ace Host): Lynx PoolMan-{last4} (LYNX_PRODUCT_LABEL).
+ * Advertised GAP name: Lynx PoolMan-{last4 of serial} (LYNX_PRODUCT_LABEL).
+ * Same format as default display name (NVS / Ace Host / iOS BLEProvisionClient).
  *
  * Provision write payload (UTF-8 JSON) — owner claim / Wi‑Fi handoff:
  *   {
@@ -48,7 +48,7 @@
  *     "serial": "...",
  *     "device_id": "...",
  *     "device_type": "lynx_poolman",
- *     "fw": "0.1.12",
+ *     "fw": "0.1.13",
  *     "has_wifi": true|false,
  *     "wifi_connected": true|false,
  *     "has_token": true|false,

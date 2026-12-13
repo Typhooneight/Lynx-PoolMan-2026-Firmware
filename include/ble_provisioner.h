@@ -15,7 +15,7 @@ void loop();
 /** True after a successful provision write that stored Wi‑Fi (+ optional token). */
 bool provisionReceived();
 
-/** Advertised GAP name currently in use (Lynx-XXXX). */
+/** Advertised GAP name currently in use (Lynx PoolMan-XXXX). */
 String advertisedName();
 
 }  // namespace ble

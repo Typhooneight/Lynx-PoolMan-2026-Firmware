@@ -5,7 +5,7 @@
  */
 
 #ifndef LYNX_FIRMWARE_VERSION
-#define LYNX_FIRMWARE_VERSION "0.1.12"
+#define LYNX_FIRMWARE_VERSION "0.1.13"
 #endif
 
 #ifndef LYNX_HW_REVISION
@@ -19,16 +19,16 @@
 /**
  * Short product token for SoftAP SSID only (Wi‑Fi SSID length / readability).
  * SoftAP: `{LYNX_PRODUCT_NAME}-{last4}` e.g. PoolMan-F8B8.
- * BLE advertise stays `LYNX_BLE_NAME_PREFIX` + last4 for Ace Host claim matching.
  */
 #ifndef LYNX_PRODUCT_NAME
 #define LYNX_PRODUCT_NAME "PoolMan"
 #endif
 
 /**
- * Ace Host / iOS default display name label (product human name).
- * Display: `{LYNX_PRODUCT_LABEL}-{last4 of serial}` e.g. Lynx PoolMan-A3F2.
- * Matches Ace Host `Provisioning::defaultDisplayName` for lynx_poolman.
+ * Product human name for BLE GAP advertise + default display name.
+ * BLE / display: `{LYNX_PRODUCT_LABEL}-{last4 of serial}` e.g. Lynx PoolMan-EGQW.
+ * Matches Ace Host `Provisioning::defaultDisplayName` for lynx_poolman and iOS
+ * BLEProvisionClient name matching (LL-70).
  */
 #ifndef LYNX_PRODUCT_LABEL
 #define LYNX_PRODUCT_LABEL "Lynx PoolMan"
@@ -68,8 +68,12 @@
 /** Payload schema version (mqtt-style-http-api). */
 #define LYNX_API_PAYLOAD_V 1
 
-/** BLE advertised name prefix — must match Ace Host claim `ble_name_prefix`. */
-#define LYNX_BLE_NAME_PREFIX "Lynx-"
+/**
+ * BLE GAP advertised name prefix — `{LYNX_PRODUCT_LABEL}-`.
+ * Kept as a literal for tooling/docs that expect a compile-time prefix string;
+ * advertiser builds `LYNX_PRODUCT_LABEL` + "-" + last4 so label and GAP stay aligned.
+ */
+#define LYNX_BLE_NAME_PREFIX "Lynx PoolMan-"
 
 /** Heartbeat interval while STA connected (ms) — API recommends ~30s. */
 #define LYNX_HEARTBEAT_MS 30000

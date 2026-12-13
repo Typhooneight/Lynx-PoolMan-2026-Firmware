@@ -52,7 +52,7 @@ Out of MVP: Ethernet, HV board, voice, NRF24 (stub only), full timer UI.
 
 | Item | Value |
 |------|--------|
-| Advertised name | `Lynx-{last4 serial}` (`ble_name_prefix` = `Lynx-`) — BLE discovery only (iOS `BLEProvisionClient`) |
+| Advertised name | `Lynx PoolMan-{last4 serial}` (`LYNX_PRODUCT_LABEL`) — BLE GAP discovery (iOS `BLEProvisionClient`) |
 | Default display name | `Lynx PoolMan-{last4 serial}` (`LYNX_PRODUCT_LABEL`) — TFT / Ace Host / iOS; seeded on factory serial assign |
 | SoftAP SSID | `PoolMan-{last4}` (`LYNX_PRODUCT_NAME`) |
 | Service | `6e400001-b5a3-f393-e0a9-e50e24dcca9e` |
