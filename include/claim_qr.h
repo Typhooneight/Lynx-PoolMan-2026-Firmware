@@ -7,7 +7,7 @@
  *   lynx::factory::hasProvisioningQr()
  *   lynx::factory::loadProvisioningPayload(ProvisioningPayload&)  // encode qrUrl
  *
- * SoftAP is not used.
+ * SoftAP is for Wi‑Fi setup; claim QR remains BLE / Lynx Devices scan.
  */
 
 #include <Arduino.h>

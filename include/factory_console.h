@@ -11,8 +11,9 @@
  *   FACTORY_OK {…same snapshot…}
  *   FACTORY_ERR <reason>
  *
- * SoftAP is not used. Prefer USB after Admin Web Serial flash; BLE factory
- * characteristic is the wireless alternative (see ble_gatt_uuids.h).
+ * Factory identity write uses USB or BLE — not SoftAP. SoftAP is for Wi‑Fi
+ * setup only. Prefer USB after Admin Web Serial flash; BLE factory char is
+ * the wireless alternative (see ble_gatt_uuids.h).
  */
 
 #include <Arduino.h>

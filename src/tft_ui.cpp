@@ -568,7 +568,7 @@ void showQrOverlay() {
     g_tft.setCursor(16, 126);
     g_tft.println(F("Scan with Lynx Devices."));
     g_tft.setCursor(16, 140);
-    g_tft.println(F("SoftAP is not used."));
+    g_tft.println(F("Or use SoftAP Wi-Fi portal."));
   }
 
   g_tft.setTextColor(COL_MUTED);

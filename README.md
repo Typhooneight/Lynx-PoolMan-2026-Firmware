@@ -4,7 +4,7 @@ Pool controller firmware for **ESP32-S3** (PlatformIO / Arduino).
 Talks to Ace Host at `https://www.typhooneight.com/lynx_led` using **MQTT-style HTTPS** (poll `cmd` / POST `state`) — **not** an MQTT broker.  
 `device_type`: **`lynx_poolman`**. Path cutover to `/lynxdevices` coordinates with the LED project.
 
-**Provisioning:** Bluetooth LE GATT (SSID + password + `device_token` + `api_base`). SoftAP is out of MVP.
+**Provisioning:** Bluetooth LE GATT (SSID + password + `device_token` + `api_base`), and **SoftAP + captive portal** when Wi‑Fi credentials are missing or user-reset (BLE still works when creds are set that way).
 
 Pin map follows Andrew’s **Pool Man 2026 Test Hardware** sheet (`Hardware connections.pdf` — ESP32-S3 WROOM Dev Kit). Differs from the Poolboy PCB map in [Poolboy2026_hardware](https://github.com/Typhooneight/Poolboy2026_hardware); production PCB may diverge again. HTTPS/OTA/NVS patterns adapted from Lynx-LED-2026-Firmware.
 
@@ -23,13 +23,15 @@ Pin map follows Andrew’s **Pool Man 2026 Test Hardware** sheet (`Hardware conn
 | `ADC_THERM` | 7 | Solar roof thermistor (analog) |
 | `I2C_SDA` / `I2C_SCL` | 17 / 15 | DS3231 RTC |
 | `RTC_SQW` | 39 | RTC INT/SQW |
-| `USER_BTN` | 21 | Hold ≥4s clears Wi‑Fi NVS (*not in PDF — provisional*) |
-| `STAT_LED` | 2 | Status (*not in PDF — provisional*) |
+| `STAT_LED` | 21 | Wi‑Fi status LED (active HIGH) |
+| `USER_BTN` | 44 | RXD0 / U0RXD — idle LOW; hold 3s SoftAP 5 min; hold 10s clear Wi‑Fi + SoftAP ≥5 min |
 
 TFT/touch SPI (local UI): MISO 14, MOSI 11, SCLK 12, CS 10, DC 8, RST 9, TOUCH_CS 16, BL 13 (PWM).  
 DS3231 RTC on I2C for the on-screen clock when present.
 
-Out of MVP: Ethernet, HV board, voice, SoftAP, NRF24 (stub only), full timer UI.
+**SoftAP:** SSID `PoolMan-{last4}` · captive portal at `http://192.168.4.1/` (scan / connect / Save / Exit). Active SoftAP clients keep SoftAP up past the 5‑minute dwell. Portal LED flash: 5 Hz, 10% on.
+
+Out of MVP: Ethernet, HV board, voice, NRF24 (stub only), full timer UI.
 
 ---
 
@@ -141,7 +143,7 @@ scripts/   package-release.sh
 
 ## Non-goals (MVP)
 
-- SoftAP / Ethernet / HV switching board / voice / NRF24 protocol
+- Ethernet / HV switching board / voice / NRF24 protocol
 - Full timer UI / cloud schedules
 - MQTT broker client
 - Committing Wi‑Fi passwords or device tokens

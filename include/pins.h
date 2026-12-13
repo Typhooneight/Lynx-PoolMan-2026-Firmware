@@ -8,8 +8,8 @@
  * Differs from Poolboy2026_hardware PCB (lynx-poolboy-circuit-design.md §3);
  * production PCB may re-align later — keep this file as the wired Dev Kit map.
  *
- * MVP uses: SSR_MAIN, SSR_SOLAR, LIGHT_PWM, temp sensors, USER_BTN, STAT_LED.
- * TFT / touch / RTC driven by tft_ui + rtc_clock (local control surface).
+ * MVP uses: SSR_MAIN, SSR_SOLAR, LIGHT_PWM, temp sensors, USER_BTN (RXD0),
+ * STAT_LED (GPIO21 Wi‑Fi status). TFT / touch / RTC driven by tft_ui + rtc_clock.
  */
 
 #include <Arduino.h>
@@ -40,12 +40,14 @@
 #endif
 
 // ---- User controls / status ----
-// Not listed in Hardware connections.pdf — provisional on free GPIOs.
-#ifndef LYNX_USER_BUTTON_PIN
-#define LYNX_USER_BUTTON_PIN 21  // Hold ≥4s clears Wi‑Fi NVS (active LOW + PU)
-#endif
+// Wi‑Fi status LED on GPIO 21 (Andrew SoftAP policy, 2026-12-13).
 #ifndef LYNX_STATUS_LED_PIN
-#define LYNX_STATUS_LED_PIN 2  // Active HIGH status LED (provisional)
+#define LYNX_STATUS_LED_PIN 21  // Active HIGH Wi‑Fi status LED
+#endif
+// Momentary SoftAP / Wi‑Fi-reset button on ESP32-S3 RXD0 (U0RXD = GPIO44).
+// Idle pulled LOW (INPUT_PULLDOWN); press drives HIGH.
+#ifndef LYNX_USER_BUTTON_PIN
+#define LYNX_USER_BUTTON_PIN 44  // RXD0 / U0RXD — hold 3s SoftAP, 10s clear Wi‑Fi
 #endif
 #ifndef LYNX_BOOT_BUTTON_PIN
 #define LYNX_BOOT_BUTTON_PIN 0

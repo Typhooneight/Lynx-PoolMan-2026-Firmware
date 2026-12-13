@@ -1,6 +1,6 @@
 #pragma once
 /**
- * BLE GATT provisioner — replaces SoftAP for PoolMan MVP.
+ * BLE GATT provisioner — primary app path; SoftAP portal also available when needed.
  * See ble_gatt_uuids.h for UUIDs and JSON contracts (iOS mirrors).
  */
 

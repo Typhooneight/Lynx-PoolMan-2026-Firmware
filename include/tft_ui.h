@@ -8,7 +8,7 @@
  *
  * Main UI: small bottom-right button opens a full-screen claim QR overlay
  * (lynx::factory::getProvisioningQr). Any subsequent touch returns to the
- * main page. SoftAP is not used — provisioning remains BLE + Lynx Devices QR.
+ * main page. Provisioning: BLE + Lynx Devices QR; SoftAP portal when Wi‑Fi unset.
  */
 
 #include <Arduino.h>

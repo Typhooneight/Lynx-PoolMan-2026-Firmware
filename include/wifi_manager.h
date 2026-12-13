@@ -1,10 +1,14 @@
 #pragma once
 /**
- * STA Wi‑Fi manager for PoolMan.
- * SoftAP is out of MVP — provisioning is BLE GATT (see ble_provisioner).
+ * STA + SoftAP Wi‑Fi manager for PoolMan.
+ *
+ * SoftAP + Lynx Devices captive portal when credentials are missing / cleared,
+ * or when the RXD0 button opens a timed portal. BLE provision remains available.
  */
 
 #include <Arduino.h>
+
+#include "config.h"
 
 namespace lynx {
 namespace wifi {
@@ -18,8 +22,22 @@ bool connectFromNvs(uint32_t timeoutMs = 20000);
 bool isConnected();
 void loop();
 
-/** Clear Wi‑Fi NVS after USER button hold; blink LED and restart. */
-void handleResetButton();
+/** SoftAP + captive portal currently running. */
+bool softApActive();
+
+/**
+ * Start SoftAP + captive portal for at least `durationMs`.
+ * Active SoftAP clients extend the dwell past the deadline.
+ * `portalLed` enables 5 Hz 10% duty flash; false leaves LED policy unchanged
+ * (e.g. forced-off after credential wipe).
+ */
+void startSoftAp(uint32_t durationMs = LYNX_SOFTAP_DURATION_MS, bool portalLed = true);
+
+/** Stop SoftAP, DNS, and portal HTTP (STA may remain connected). */
+void stopSoftAp();
+
+/** SoftAP SSID currently advertised (empty if inactive). */
+String softApSsid();
 
 }  // namespace wifi
 }  // namespace lynx

@@ -41,7 +41,7 @@ if (lynx::factory::loadProvisioningPayload(p)) {
 `lynx::hw_cal` remains the TFT-facing façade for touch and delegates to `factory`.
 `lynx::nvs::getSerial` / `setSerial` redirect to the factory store (set = write-once).
 
-## Admin register → write onto device (no SoftAP)
+## Admin register → write onto device (USB / BLE, not SoftAP)
 
 Ace Host `POST /api/admin/devices/register` returns:
 
@@ -53,7 +53,7 @@ Ace Host `POST /api/admin/devices/register` returns:
 }
 ```
 
-After firmware is on the board, write **serial + QR** into `nvs_fact` using **USB** (preferred after Admin Web Serial flash) or **BLE** (cable-free). SoftAP is out of MVP.
+After firmware is on the board, write **serial + QR** into `nvs_fact` using **USB** (preferred after Admin Web Serial flash) or **BLE** (cable-free). SoftAP is for Wi‑Fi setup only — not factory identity.
 
 ### USB CDC (Web Serial / PlatformIO monitor)
 
