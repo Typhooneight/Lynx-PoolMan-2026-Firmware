@@ -31,6 +31,8 @@ bool g_ledForcedOff = false;
 /** After portal Exit, do not auto-reopen SoftAP until button / wipe / reboot. */
 bool g_softApUserExited = false;
 bool g_hadStaLink = false;
+/** BLE central connected — keep SoftAP down for reliable GATT. */
+bool g_holdSoftApForBle = false;
 
 /**
  * Status LED patterns (GPIO21, active HIGH) — Andrew 2026-12-13.
@@ -164,6 +166,10 @@ void stopSoftApInternal() {
 }
 
 void startSoftApInternal(uint32_t durationMs, bool portalLed) {
+  if (g_holdSoftApForBle) {
+    Serial.println(F("[wifi] SoftAP start deferred — BLE central active"));
+    return;
+  }
   g_softApUserExited = false;
   g_softApName = buildSoftApSsid();
   g_softApDeadlineMs = millis() + durationMs;
@@ -345,6 +351,25 @@ void startSoftAp(uint32_t durationMs, bool portalLed) {
 
 void stopSoftAp() { stopSoftApInternal(); }
 
+void holdSoftApForBle(bool hold) {
+  if (hold == g_holdSoftApForBle) {
+    return;
+  }
+  g_holdSoftApForBle = hold;
+  if (hold) {
+    if (g_softAp) {
+      Serial.println(F("[wifi] SoftAP paused for BLE central"));
+      stopSoftApInternal();
+    }
+    return;
+  }
+  // Resume SoftAP when BLE session ends and device still needs Wi‑Fi setup.
+  if (!hasStoredSsid() && !g_softAp && !g_softApUserExited) {
+    Serial.println(F("[wifi] SoftAP resume after BLE disconnect"));
+    startSoftApInternal(LYNX_SOFTAP_DURATION_MS, /*portalLed=*/true);
+  }
+}
+
 String softApSsid() { return g_softApName; }
 
 String connectionStatusWire() {
@@ -389,8 +414,10 @@ void loop() {
           WiFi.begin(ssid.c_str(), pass.c_str());
         }
       }
-    } else if (!hasStoredSsid() && !g_softAp && !g_softApUserExited) {
-      // Credentials missing outside SoftAP — reopen portal (unless user Exited).
+    } else if (!hasStoredSsid() && !g_softAp && !g_softApUserExited &&
+               !g_holdSoftApForBle) {
+      // Credentials missing outside SoftAP — reopen portal (unless user Exited
+      // or BLE central holds SoftAP off for a reliable GATT session).
       startSoftApInternal(LYNX_SOFTAP_DURATION_MS, /*portalLed=*/true);
     }
   }

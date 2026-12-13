@@ -37,6 +37,13 @@ void startSoftAp(uint32_t durationMs = LYNX_SOFTAP_DURATION_MS, bool portalLed =
 /** Stop SoftAP, DNS, and portal HTTP (STA may remain connected). */
 void stopSoftAp();
 
+/**
+ * While true, SoftAP is stopped and will not auto-reopen (missing-creds path).
+ * Used during an active BLE central session so Wi‑Fi SoftAP does not contend
+ * with GATT connect / long provision writes on ESP32-S3.
+ */
+void holdSoftApForBle(bool hold);
+
 /** SoftAP SSID currently advertised (empty if inactive). */
 String softApSsid();
 

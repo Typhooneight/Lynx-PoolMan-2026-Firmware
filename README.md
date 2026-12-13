@@ -57,9 +57,11 @@ Out of MVP: Ethernet, HV board, voice, NRF24 (stub only), full timer UI.
 | SoftAP SSID | `PoolMan-{last4}` (`LYNX_PRODUCT_NAME`) |
 | Service | `6e400001-b5a3-f393-e0a9-e50e24dcca9e` |
 | Status (Read/Notify) | `6e400002-b5a3-f393-e0a9-e50e24dcca9e` — includes `connection_status` |
-| Provision (Write) | `6e400003-b5a3-f393-e0a9-e50e24dcca9e` — Wi‑Fi claim; also `op:release` |
+| Provision (Write w/ response) | `6e400003-b5a3-f393-e0a9-e50e24dcca9e` — Wi‑Fi claim; also `op`/`action:release` |
 | Info (Read) | `6e400004-b5a3-f393-e0a9-e50e24dcca9e` |
 | Factory identity (Read/Write) | `6e400005-b5a3-f393-e0a9-e50e24dcca9e` — serial + `qr_payload` |
+
+Provision path notes (v0.1.14+): SoftAP pauses while a BLE central is connected; ATT MTU requested at 517; provision char is write-with-response only so large credential JSON can fragment.
 
 Provision write JSON (owner claim / Wi‑Fi):
 
@@ -68,7 +70,7 @@ Provision write JSON (owner claim / Wi‑Fi):
   "wifi_ssid": "home",
   "wifi_password": "…",
   "device_token": "…",
-  "api_base": "https://www.typhooneight.com/lynx_led"
+  "api_base": "https://www.typhooneight.com/lynxdevices"
 }
 ```
 
