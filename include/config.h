@@ -5,7 +5,7 @@
  */
 
 #ifndef LYNX_FIRMWARE_VERSION
-#define LYNX_FIRMWARE_VERSION "0.1.10"
+#define LYNX_FIRMWARE_VERSION "0.1.11"
 #endif
 
 #ifndef LYNX_HW_REVISION
@@ -55,9 +55,28 @@
 /** SoftAP / captive portal dwell when started by button or missing creds (ms). */
 #define LYNX_SOFTAP_DURATION_MS (5UL * 60UL * 1000UL)
 
-/** Portal SoftAP LED: 5 Hz, 10% on / 90% off (period 200 ms, on 20 ms). */
+/**
+ * Wi‑Fi status LED (GPIO21) patterns — Andrew policy 2026-12-13.
+ * SoftAP-active overrides STA/server patterns while portal SoftAP LED is enabled.
+ */
+/** Connecting to Wi‑Fi: 0.25 Hz, 5% on / 95% off. */
+#define LYNX_LED_WIFI_CONNECTING_PERIOD_MS 4000
+#define LYNX_LED_WIFI_CONNECTING_ON_MS 200
+/** Wi‑Fi connected (no Ace Host session yet): 1 Hz, 5% on / 95% off. */
+#define LYNX_LED_WIFI_UP_PERIOD_MS 1000
+#define LYNX_LED_WIFI_UP_ON_MS 50
+/** Connecting to Ace Host: 1 Hz, 50% on / 50% off. */
+#define LYNX_LED_SERVER_CONNECTING_PERIOD_MS 1000
+#define LYNX_LED_SERVER_CONNECTING_ON_MS 500
+/** SoftAP active: 5 Hz, 10% on / 90% off (period 200 ms, on 20 ms). */
 #define LYNX_SOFTAP_LED_PERIOD_MS 200
 #define LYNX_SOFTAP_LED_ON_MS 20
+
+/**
+ * Keep “Connected to Server” LED after a successful HTTPS exchange for this long
+ * without another success (covers heartbeat + poll gaps).
+ */
+#define LYNX_SERVER_LINK_HOLD_MS (LYNX_HEARTBEAT_MS * 3UL)
 
 /** SoftAP channel (1–11). */
 #define LYNX_SOFTAP_CHANNEL 1

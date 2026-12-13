@@ -5,6 +5,7 @@
 #include "captive_portal.h"
 #include "config.h"
 #include "factory_store.h"
+#include "http_device_api.h"
 #include "nvs_store.h"
 #include "pins.h"
 
@@ -29,12 +30,60 @@ bool g_portalLed = false;
 bool g_ledForcedOff = false;
 /** After portal Exit, do not auto-reopen SoftAP until button / wipe / reboot. */
 bool g_softApUserExited = false;
+bool g_hadStaLink = false;
 
-enum class LedMode : uint8_t { Off, On, SlowBlink, PortalFlash };
+/**
+ * Status LED patterns (GPIO21, active HIGH) — Andrew 2026-12-13.
+ * SoftAP-active overrides STA/server when portal LED is enabled.
+ */
+enum class LedMode : uint8_t {
+  Off = 0,             // Not connected
+  ConnectingWifi,      // 0.25 Hz, 5% on
+  WifiConnected,       // 1 Hz, 5% on
+  ConnectingServer,    // 1 Hz, 50% on
+  ServerConnected,     // solid ON
+  SoftApActive,        // 5 Hz, 10% on
+};
 LedMode g_ledMode = LedMode::Off;
 
 void setStatusLedRaw(bool on) {
   digitalWrite(LYNX_STATUS_LED_PIN, on ? HIGH : LOW);
+}
+
+void applyDutyFlash(uint32_t periodMs, uint32_t onMs) {
+  const uint32_t phase = millis() % periodMs;
+  setStatusLedRaw(phase < onMs);
+}
+
+LedMode resolveLedMode() {
+  // 10s Wi‑Fi wipe: SoftAP may be up but LED stays forced off.
+  if (g_ledForcedOff) {
+    return LedMode::Off;
+  }
+  // SoftAP-active pattern matches / overrides while SoftAP portal LED is on
+  // (missing creds, failed join, or RXD0 3s hold).
+  if (g_softAp && g_portalLed) {
+    return LedMode::SoftApActive;
+  }
+
+  if (isConnected()) {
+    if (http_api::hasDeviceIdentity()) {
+      switch (http_api::serverLink()) {
+        case http_api::ServerLink::Connected:
+          return LedMode::ServerConnected;
+        case http_api::ServerLink::Connecting:
+        case http_api::ServerLink::None:
+        default:
+          return LedMode::ConnectingServer;
+      }
+    }
+    return LedMode::WifiConnected;
+  }
+
+  if (hasStoredSsid()) {
+    return LedMode::ConnectingWifi;
+  }
+  return LedMode::Off;
 }
 
 void applyLedMode() {
@@ -42,23 +91,25 @@ void applyLedMode() {
     setStatusLedRaw(false);
     return;
   }
-  const uint32_t now = millis();
   switch (g_ledMode) {
     case LedMode::Off:
       setStatusLedRaw(false);
       break;
-    case LedMode::On:
+    case LedMode::ServerConnected:
       setStatusLedRaw(true);
       break;
-    case LedMode::SlowBlink:
-      setStatusLedRaw(((now / 400) % 2) == 0);
+    case LedMode::ConnectingWifi:
+      applyDutyFlash(LYNX_LED_WIFI_CONNECTING_PERIOD_MS, LYNX_LED_WIFI_CONNECTING_ON_MS);
       break;
-    case LedMode::PortalFlash: {
-      // 5 Hz, 10% duty: 20 ms on / 180 ms off.
-      const uint32_t phase = now % LYNX_SOFTAP_LED_PERIOD_MS;
-      setStatusLedRaw(phase < LYNX_SOFTAP_LED_ON_MS);
+    case LedMode::WifiConnected:
+      applyDutyFlash(LYNX_LED_WIFI_UP_PERIOD_MS, LYNX_LED_WIFI_UP_ON_MS);
       break;
-    }
+    case LedMode::ConnectingServer:
+      applyDutyFlash(LYNX_LED_SERVER_CONNECTING_PERIOD_MS, LYNX_LED_SERVER_CONNECTING_ON_MS);
+      break;
+    case LedMode::SoftApActive:
+      applyDutyFlash(LYNX_SOFTAP_LED_PERIOD_MS, LYNX_SOFTAP_LED_ON_MS);
+      break;
   }
 }
 
@@ -119,7 +170,7 @@ void startSoftApInternal(uint32_t durationMs, bool portalLed) {
   g_portalLed = portalLed;
   if (portalLed) {
     g_ledForcedOff = false;
-    g_ledMode = LedMode::PortalFlash;
+    g_ledMode = LedMode::SoftApActive;
   }
 
   if (g_softAp) {
@@ -255,11 +306,13 @@ bool connectFromNvs(uint32_t timeoutMs) {
   nvs::getWifiPass(pass);
 
   Serial.printf("[wifi] connecting ssid=%s\n", ssid.c_str());
-  g_ledMode = LedMode::SlowBlink;
+  g_ledForcedOff = false;
+  g_ledMode = LedMode::ConnectingWifi;
   WiFi.begin(ssid.c_str(), pass.c_str());
 
   const uint32_t start = millis();
   while (WiFi.status() != WL_CONNECTED && (millis() - start) < timeoutMs) {
+    g_ledMode = resolveLedMode();
     applyLedMode();
     delay(50);
     yield();
@@ -268,13 +321,14 @@ bool connectFromNvs(uint32_t timeoutMs) {
   const bool ok = WiFi.status() == WL_CONNECTED;
   if (ok) {
     g_ledForcedOff = false;
-    g_ledMode = LedMode::On;
-    setStatusLedRaw(true);
+    g_ledMode = resolveLedMode();
+    applyLedMode();
     Serial.printf("[wifi] ok ip=%s rssi=%d\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
   } else {
-    g_ledMode = LedMode::SlowBlink;
     Serial.println(F("[wifi] connect failed — SoftAP + BLE still available"));
     startSoftApInternal(LYNX_SOFTAP_DURATION_MS, /*portalLed=*/true);
+    g_ledMode = resolveLedMode();
+    applyLedMode();
   }
   return ok;
 }
@@ -297,29 +351,33 @@ void loop() {
   handleButton();
   serviceSoftAp();
 
-  if (isConnected()) {
-    if (!g_ledForcedOff && !g_portalLed) {
-      g_ledMode = LedMode::On;
-    }
-  } else if (hasStoredSsid() && !g_softAp) {
-    g_ledMode = LedMode::SlowBlink;
-    const uint32_t now = millis();
-    if (now - g_lastReconnectMs >= 15000) {
-      g_lastReconnectMs = now;
-      String ssid;
-      String pass;
-      if (nvs::getWifiSsid(ssid) && ssid.length() > 0) {
-        nvs::getWifiPass(pass);
-        Serial.println(F("[wifi] reconnect attempt"));
-        WiFi.disconnect();
-        WiFi.begin(ssid.c_str(), pass.c_str());
+  const bool staUp = isConnected();
+  if (g_hadStaLink && !staUp) {
+    http_api::clearServerLink();
+  }
+  g_hadStaLink = staUp;
+
+  if (!staUp) {
+    if (hasStoredSsid() && !g_softAp) {
+      const uint32_t now = millis();
+      if (now - g_lastReconnectMs >= 15000) {
+        g_lastReconnectMs = now;
+        String ssid;
+        String pass;
+        if (nvs::getWifiSsid(ssid) && ssid.length() > 0) {
+          nvs::getWifiPass(pass);
+          Serial.println(F("[wifi] reconnect attempt"));
+          WiFi.disconnect();
+          WiFi.begin(ssid.c_str(), pass.c_str());
+        }
       }
+    } else if (!hasStoredSsid() && !g_softAp && !g_softApUserExited) {
+      // Credentials missing outside SoftAP — reopen portal (unless user Exited).
+      startSoftApInternal(LYNX_SOFTAP_DURATION_MS, /*portalLed=*/true);
     }
-  } else if (!hasStoredSsid() && !g_softAp && !g_softApUserExited) {
-    // Credentials missing outside SoftAP — reopen portal (unless user Exited).
-    startSoftApInternal(LYNX_SOFTAP_DURATION_MS, /*portalLed=*/true);
   }
 
+  g_ledMode = resolveLedMode();
   applyLedMode();
 }
 
