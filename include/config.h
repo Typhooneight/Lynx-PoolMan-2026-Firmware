@@ -5,7 +5,7 @@
  */
 
 #ifndef LYNX_FIRMWARE_VERSION
-#define LYNX_FIRMWARE_VERSION "0.1.7"
+#define LYNX_FIRMWARE_VERSION "0.1.9"
 #endif
 
 #ifndef LYNX_HW_REVISION
@@ -14,6 +14,15 @@
 
 #ifndef LYNX_DEVICE_TYPE
 #define LYNX_DEVICE_TYPE "lynx_poolman"
+#endif
+
+/**
+ * Short product token for SoftAP SSID / default display name.
+ * SoftAP: `{LYNX_PRODUCT_NAME}-{last4}` e.g. PoolMan-F8B8.
+ * Display-name seeding (PP-19) uses the same token when present.
+ */
+#ifndef LYNX_PRODUCT_NAME
+#define LYNX_PRODUCT_NAME "PoolMan"
 #endif
 
 /** Default Ace Host API base (no trailing slash, no /api suffix). Overridable via BLE / NVS / secrets.h. */
@@ -36,11 +45,24 @@
 /** Long-poll wait_ms query (0 = short poll). */
 #define LYNX_CMD_WAIT_MS 0
 
-/** Hold USER button this long to clear Wi‑Fi (+ token optional) and reboot (ms). */
-#define LYNX_WIFI_RESET_HOLD_MS 4000
+/** Hold USER button (RXD0) this long to open SoftAP + captive portal (ms). */
+#define LYNX_WIFI_PORTAL_HOLD_MS 3000
 
-/** Rapid status LED blink before restart after Wi‑Fi reset (ms). */
-#define LYNX_WIFI_RESET_SIGNAL_MS 1200
+/** Hold USER button this long to clear Wi‑Fi NVS and force SoftAP (ms). */
+#define LYNX_WIFI_RESET_HOLD_MS 10000
+
+/** SoftAP / captive portal dwell when started by button or missing creds (ms). */
+#define LYNX_SOFTAP_DURATION_MS (5UL * 60UL * 1000UL)
+
+/** Portal SoftAP LED: 5 Hz, 10% on / 90% off (period 200 ms, on 20 ms). */
+#define LYNX_SOFTAP_LED_PERIOD_MS 200
+#define LYNX_SOFTAP_LED_ON_MS 20
+
+/** SoftAP channel (1–11). */
+#define LYNX_SOFTAP_CHANNEL 1
+
+/** SoftAP max STA clients. */
+#define LYNX_SOFTAP_MAX_CLIENTS 4
 
 /** Light level percent. */
 #define LYNX_LIGHT_LEVEL_MAX 100

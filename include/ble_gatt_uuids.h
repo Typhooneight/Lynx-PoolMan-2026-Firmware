@@ -18,7 +18,7 @@
  * Factory characteristic (read/write) UTF-8 JSON — Admin pre-provisioning:
  *   Write: { "serial":"…", "qr_url":"https://…/claim?…", "device_id":"…" }
  *   Read:  { "serial":"…", "qr_url":"…", "device_id":"…", "has_cal":bool, "fw":"…" }
- * SoftAP is not used.
+ * SoftAP captive portal is also available when Wi‑Fi creds are missing/reset.
  *
  * Status characteristic (read/notify) UTF-8 JSON:
  *   {

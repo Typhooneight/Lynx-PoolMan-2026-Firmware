@@ -2,7 +2,7 @@
  * Lynx PoolMan 2026 — ESP32-S3 firmware
  *
  * Transport: MQTT-style HTTPS to Ace Host (not a broker).
- * Provisioning: BLE GATT (SSID + password + device_token + api_base). SoftAP out of MVP.
+ * Provisioning: BLE GATT and SoftAP + captive portal when Wi‑Fi creds are missing/reset.
  *
  * MVP controls: main pump Off/On/Auto, solar Off/On/Auto, pool light Off/On + level,
  * temps read-only, online + OTA, name + location.
@@ -168,8 +168,9 @@ void setup() {
     g_lastHeartbeatMs = millis();
   }
 
-  Serial.printf("setup complete — BLE=%s HTTPS→Ace Host; SoftAP/Ethernet/HV out of MVP\n",
-                lynx::ble::advertisedName().c_str());
+  Serial.printf("setup complete — BLE=%s SoftAP=%s HTTPS→Ace Host\n",
+                lynx::ble::advertisedName().c_str(),
+                lynx::wifi::softApActive() ? lynx::wifi::softApSsid().c_str() : "(off)");
 }
 
 void loop() {
