@@ -5,7 +5,7 @@
  */
 
 #ifndef LYNX_FIRMWARE_VERSION
-#define LYNX_FIRMWARE_VERSION "0.1.14"
+#define LYNX_FIRMWARE_VERSION "0.1.15"
 #endif
 
 #ifndef LYNX_HW_REVISION
@@ -92,6 +92,15 @@
 
 /** SoftAP / captive portal dwell when started by button or missing creds (ms). */
 #define LYNX_SOFTAP_DURATION_MS (5UL * 60UL * 1000UL)
+
+/**
+ * When Wi‑Fi credentials are missing at boot, delay SoftAP so BLE GATT can
+ * advertise/connect without SoftAP radio contention on ESP32-S3. SoftAP still
+ * opens after this window (or sooner on RXD0 / failed STA join).
+ */
+#ifndef LYNX_BLE_SOFTAP_DEFER_MS
+#define LYNX_BLE_SOFTAP_DEFER_MS 45000UL
+#endif
 
 /**
  * Wi‑Fi status LED (GPIO21) patterns — Andrew policy 2026-12-13.

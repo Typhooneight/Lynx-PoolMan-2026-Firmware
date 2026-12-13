@@ -38,11 +38,21 @@ void startSoftAp(uint32_t durationMs = LYNX_SOFTAP_DURATION_MS, bool portalLed =
 void stopSoftAp();
 
 /**
- * While true, SoftAP is stopped and will not auto-reopen (missing-creds path).
- * Used during an active BLE central session so Wi‑Fi SoftAP does not contend
- * with GATT connect / long provision writes on ESP32-S3.
+ * While true, SoftAP is stopped and will not auto-reopen (missing-creds /
+ * deferred SoftAP path). Used so SoftAP does not starve BLE GAP advertising
+ * or drop GATT on ESP32-S3. SoftAP stop uses WIFI_STA only (no WIFI_OFF).
  */
 void holdSoftApForBle(bool hold);
+
+/** True while SoftAP is held off for BLE advertise / central session. */
+bool softApHeldForBle();
+
+/**
+ * Stop SoftAP gently (if up) and (re)arm the BLE-first SoftAP defer window.
+ * Does not leave a permanent BLE hold — SoftAP can return after the defer or
+ * via RXD0. Call before NimBLE advertise when SoftAP would starve GAP.
+ */
+void preferBleAdvertiseWindow();
 
 /** SoftAP SSID currently advertised (empty if inactive). */
 String softApSsid();

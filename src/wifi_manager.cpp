@@ -31,8 +31,10 @@ bool g_ledForcedOff = false;
 /** After portal Exit, do not auto-reopen SoftAP until button / wipe / reboot. */
 bool g_softApUserExited = false;
 bool g_hadStaLink = false;
-/** BLE central connected — keep SoftAP down for reliable GATT. */
+/** BLE advertise/connect window — keep SoftAP down for reliable GAP/GATT. */
 bool g_holdSoftApForBle = false;
+/** Missing-creds SoftAP start deferred so BLE can advertise first (0 = not deferred). */
+uint32_t g_softApDeferUntilMs = 0;
 
 /**
  * Status LED patterns (GPIO21, active HIGH) — Andrew 2026-12-13.
@@ -115,12 +117,20 @@ void applyLedMode() {
   }
 }
 
+/** Same alnum last4 as BLE GAP / Ace Host / iOS (not raw string tail). */
 String last4Suffix() {
   String serial;
   if (factory::getSerial(serial) && serial.length() >= 4) {
-    String s = serial.substring(serial.length() - 4);
-    s.toUpperCase();
-    return s;
+    String alnum;
+    for (size_t i = 0; i < serial.length(); ++i) {
+      const char c = serial.charAt(i);
+      if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+        alnum += (char)((c >= 'a' && c <= 'z') ? (c - 'a' + 'A') : c);
+      }
+    }
+    if (alnum.length() >= 4) {
+      return alnum.substring(alnum.length() - 4);
+    }
   }
   String deviceId;
   if (nvs::getDeviceId(deviceId) && deviceId.length() > 0) {
@@ -146,7 +156,11 @@ String buildSoftApSsid() {
   return String(LYNX_PRODUCT_NAME) + "-" + last4Suffix();
 }
 
-void stopSoftApInternal() {
+/**
+ * Stop SoftAP. When `forBle`, stay on WIFI_STA without WIFI_OFF — flipping the
+ * radio off while NimBLE is connected drops GATT on ESP32-S3.
+ */
+void stopSoftApInternal(bool forBle = false) {
   if (!g_softAp) {
     return;
   }
@@ -155,14 +169,14 @@ void stopSoftApInternal() {
   g_softAp = false;
   g_softApName = "";
   g_portalLed = false;
-  if (hasStoredSsid() || isConnected()) {
+  if (forBle || hasStoredSsid() || isConnected()) {
     WiFi.mode(WIFI_STA);
   } else {
     WiFi.mode(WIFI_OFF);
     delay(20);
     WiFi.mode(WIFI_STA);
   }
-  Serial.println(F("[wifi] SoftAP stopped"));
+  Serial.printf("[wifi] SoftAP stopped%s\n", forBle ? " (BLE hold)" : "");
 }
 
 void startSoftApInternal(uint32_t durationMs, bool portalLed) {
@@ -305,8 +319,10 @@ bool connectFromNvs(uint32_t timeoutMs) {
 #endif
 
   if (!nvs::getWifiSsid(ssid) || ssid.length() == 0) {
-    Serial.println(F("[wifi] no SSID in NVS — SoftAP + portal required"));
-    startSoftApInternal(LYNX_SOFTAP_DURATION_MS, /*portalLed=*/true);
+    // SoftAP later — give BLE exclusive radio time for GATT connect first.
+    g_softApDeferUntilMs = millis() + LYNX_BLE_SOFTAP_DEFER_MS;
+    Serial.printf("[wifi] no SSID in NVS — SoftAP deferred %lums for BLE\n",
+                  (unsigned long)LYNX_BLE_SOFTAP_DEFER_MS);
     return false;
   }
   nvs::getWifiPass(pass);
@@ -356,17 +372,34 @@ void holdSoftApForBle(bool hold) {
     return;
   }
   g_holdSoftApForBle = hold;
+  Serial.printf("[wifi] SoftAP BLE hold=%d\n", hold ? 1 : 0);
   if (hold) {
+    // Cancel deferred SoftAP start while BLE needs the radio for GAP/GATT.
+    g_softApDeferUntilMs = 0;
     if (g_softAp) {
-      Serial.println(F("[wifi] SoftAP paused for BLE central"));
-      stopSoftApInternal();
+      Serial.println(F("[wifi] SoftAP paused for BLE advertise/connect"));
+      stopSoftApInternal(/*forBle=*/true);
     }
     return;
   }
   // Resume SoftAP when BLE session ends and device still needs Wi‑Fi setup.
   if (!hasStoredSsid() && !g_softAp && !g_softApUserExited) {
-    Serial.println(F("[wifi] SoftAP resume after BLE disconnect"));
+    Serial.println(F("[wifi] SoftAP resume after BLE hold released"));
     startSoftApInternal(LYNX_SOFTAP_DURATION_MS, /*portalLed=*/true);
+  }
+}
+
+bool softApHeldForBle() { return g_holdSoftApForBle; }
+
+void preferBleAdvertiseWindow() {
+  if (g_softAp) {
+    Serial.println(F("[wifi] SoftAP stopped for BLE GAP advertise window"));
+    stopSoftApInternal(/*forBle=*/true);
+  }
+  if (!hasStoredSsid() && !g_softApUserExited) {
+    g_softApDeferUntilMs = millis() + LYNX_BLE_SOFTAP_DEFER_MS;
+    Serial.printf("[wifi] SoftAP re-deferred %lums for BLE advertise\n",
+                  (unsigned long)LYNX_BLE_SOFTAP_DEFER_MS);
   }
 }
 
@@ -416,9 +449,17 @@ void loop() {
       }
     } else if (!hasStoredSsid() && !g_softAp && !g_softApUserExited &&
                !g_holdSoftApForBle) {
-      // Credentials missing outside SoftAP — reopen portal (unless user Exited
-      // or BLE central holds SoftAP off for a reliable GATT session).
-      startSoftApInternal(LYNX_SOFTAP_DURATION_MS, /*portalLed=*/true);
+      const uint32_t now = millis();
+      // Honor BLE-first SoftAP defer after missing-creds boot.
+      if (g_softApDeferUntilMs != 0 && (int32_t)(now - g_softApDeferUntilMs) < 0) {
+        // Still waiting for BLE window.
+      } else {
+        if (g_softApDeferUntilMs != 0) {
+          Serial.println(F("[wifi] SoftAP defer elapsed — starting portal"));
+          g_softApDeferUntilMs = 0;
+        }
+        startSoftApInternal(LYNX_SOFTAP_DURATION_MS, /*portalLed=*/true);
+      }
     }
   }
 

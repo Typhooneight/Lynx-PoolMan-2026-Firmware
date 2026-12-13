@@ -93,7 +93,7 @@ String buildFactoryJson() {
 String last4Suffix() {
   String serial;
   if (factory::getSerial(serial) && serial.length() >= 4) {
-    // Prefer last 4 alphanumeric (matches Ace Host defaultDisplayName).
+    // Prefer last 4 alphanumeric (matches Ace Host / iOS BLEGattUUIDs.last4).
     String alnum;
     for (size_t i = 0; i < serial.length(); ++i) {
       const char c = serial.charAt(i);
@@ -102,7 +102,10 @@ String last4Suffix() {
       }
     }
     if (alnum.length() >= 4) {
-      return alnum.substring(alnum.length() - 4);
+      const String last4 = alnum.substring(alnum.length() - 4);
+      Serial.printf("[ble] GAP last4 from factory serial=%s → %s\n", serial.c_str(),
+                    last4.c_str());
+      return last4;
     }
   }
   String deviceId;
@@ -116,13 +119,42 @@ String last4Suffix() {
     }
     hex.toUpperCase();
     if (hex.length() >= 4) {
-      return hex.substring(hex.length() - 4);
+      const String last4 = hex.substring(hex.length() - 4);
+      Serial.printf("[ble] GAP last4 from device_id (no serial) → %s\n", last4.c_str());
+      return last4;
     }
   }
   uint64_t mac = ESP.getEfuseMac();
   char buf[5];
   snprintf(buf, sizeof(buf), "%04X", (unsigned)(mac & 0xffff));
+  Serial.printf("[ble] GAP last4 from MAC fallback → %s (factory serial missing)\n", buf);
   return String(buf);
+}
+
+void startGapAdvertising() {
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  if (!adv) {
+    return;
+  }
+
+  // Primary ADV: flags + 128-bit service UUID (fits 31B; enables iOS service filter).
+  // Scan response: Complete Local Name "Lynx PoolMan-XXXX" (17B name → 19B AD —
+  // does not fit beside the UUID in the primary packet).
+  NimBLEAdvertisementData advData;
+  advData.setFlags(ESP_BLE_ADV_FLAG_GEN_DISC | ESP_BLE_ADV_FLAG_BREDR_NOT_SPT);
+  advData.setCompleteServices(NimBLEUUID(LYNX_BLE_SERVICE_UUID));
+  adv->setAdvertisementData(advData);
+
+  NimBLEAdvertisementData scanData;
+  scanData.setName(std::string(g_advName.c_str()));
+  adv->setScanResponseData(scanData);
+  adv->setScanResponse(true);
+
+  // Fast intervals while awaiting iOS discovery (units of 0.625 ms).
+  adv->setMinInterval(32);   // 20 ms
+  adv->setMaxInterval(96);   // 60 ms
+
+  adv->start();
 }
 
 String buildStatusJson() {
@@ -402,7 +434,7 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     if (!g_restartPending) {
       wifi::holdSoftApForBle(false);
     }
-    NimBLEDevice::startAdvertising();
+    startGapAdvertising();
   }
 };
 
@@ -415,6 +447,15 @@ ServerCallbacks g_serverCbs;
 bool begin() {
   // GAP name = product label + last4 serial, e.g. Lynx PoolMan-EGQW (not Lynx-EGQW).
   g_advName = String(LYNX_PRODUCT_LABEL) + "-" + last4Suffix();
+
+  // SoftAP on the same radio starves GAP advertising (phone never sees us).
+  // Missing-creds SoftAP is deferred in wifi::connectFromNvs; also clear any
+  // SoftAP that came up from a failed STA join before NimBLE init.
+  if (wifi::softApActive() || !hasStoredWifi()) {
+    Serial.println(F("[ble] preferring SoftAP-off window for GAP advertise"));
+    wifi::preferBleAdvertiseWindow();
+  }
+
   NimBLEDevice::init(g_advName.c_str());
   NimBLEDevice::setPower(ESP_PWR_LVL_P9);
   // iOS provision JSON is typically 300–500+ bytes; default ATT MTU 23 → 20B writes.
@@ -445,20 +486,16 @@ bool begin() {
 
   service->start();
 
-  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
-  adv->addServiceUUID(LYNX_BLE_SERVICE_UUID);
-  adv->setName(g_advName.c_str());
-  adv->setScanResponse(true);
-  // Prefer faster intervals while provisioning from iOS.
-  adv->setMinPreferred(0x06);
-  adv->setMaxPreferred(0x12);
-  NimBLEDevice::startAdvertising();
+  startGapAdvertising();
 
   g_started = true;
   g_restartPending = false;
   g_provisioningState = hasStoredWifi() ? "idle" : "ready";
-  Serial.printf("[ble] advertising name=%s service=%s mtu=%u\n", g_advName.c_str(),
-                LYNX_BLE_SERVICE_UUID, (unsigned)NimBLEDevice::getMTU());
+  Serial.printf("[ble] advertising name=\"%s\" service=%s mtu=%u SoftAP=%s hold=%d\n",
+                g_advName.c_str(), LYNX_BLE_SERVICE_UUID,
+                (unsigned)NimBLEDevice::getMTU(),
+                wifi::softApActive() ? wifi::softApSsid().c_str() : "(off)",
+                wifi::softApHeldForBle() ? 1 : 0);
   return true;
 }
 
@@ -471,6 +508,18 @@ void loop() {
     Serial.println(F("[ble] rebooting into STA with provisioned Wi‑Fi"));
     ESP.restart();
   }
+
+  // SoftAP mode changes can stall NimBLE advertising — kick GAP if idle.
+  static bool s_wasSoftAp = false;
+  const bool softAp = wifi::softApActive();
+  if (softAp != s_wasSoftAp) {
+    s_wasSoftAp = softAp;
+    if (g_server && g_server->getConnectedCount() == 0) {
+      Serial.println(F("[ble] SoftAP state changed — restart GAP advertise"));
+      startGapAdvertising();
+    }
+  }
+
   const uint32_t now = millis();
   if (now - g_lastStatusNotifyMs >= 5000) {
     g_lastStatusNotifyMs = now;
