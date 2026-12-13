@@ -57,7 +57,7 @@ void seedDevIdentityFromSecrets() {
 #if defined(LYNX_DEV_NAME)
   lynx::nvs::setDisplayName(LYNX_DEV_NAME);
 #else
-  // No override — seed PoolMan-{last4} from factory/dev serial when empty.
+  // No override — seed Lynx PoolMan-{last4} from factory/dev serial when empty.
   lynx::nvs::ensureDefaultDisplayName();
 #endif
 #if defined(LYNX_DEV_LOCATION)
@@ -104,6 +104,24 @@ void applyCommand(const lynx::http_api::CmdResult& cmd) {
     lynx::pool::setName(doc["name"] | "");
   } else if (op == F("set_location")) {
     lynx::pool::setLocation(doc["location"] | "");
+  } else if (op == F("release") || op == F("release_ownership") || op == F("clear_owner")) {
+    // Remove Device / Ace Host release — clear owner, keep serial + QR.
+    String qr;
+    if (!doc["qr_payload"].isNull()) {
+      qr = doc["qr_payload"].as<String>();
+    } else if (!doc["claim"].isNull() && !doc["claim"]["qr_payload"].isNull()) {
+      qr = doc["claim"]["qr_payload"].as<String>();
+    } else if (!doc["qr_url"].isNull()) {
+      qr = doc["qr_url"].as<String>();
+    }
+    if (qr.length() > 0) {
+      lynx::nvs::clearOwnership(&qr);
+    } else {
+      lynx::nvs::clearOwnership(nullptr);
+    }
+    lynx::http_api::postCmdAck(cmd.commandId, "ok", nullptr);
+    lynx::http_api::clearServerLink();
+    return;
   } else if (op == F("ping")) {
     // State POST below acts as reply.
   } else if (op == F("ota_nudge")) {
@@ -146,7 +164,7 @@ void setup() {
   lynx::nvs::begin();
   lynx::factory::migrateFromLegacyIfNeeded();
   seedDevIdentityFromSecrets();
-  // First-assign default: PoolMan-{last4 factory serial} when display name empty.
+  // First-assign default: Lynx PoolMan-{last4 factory serial} when display name empty.
   lynx::nvs::ensureDefaultDisplayName();
   lynx::factory_console::begin();
 
@@ -170,6 +188,7 @@ void setup() {
   lynx::http_api::begin();
   if (online) {
     lynx::http_api::postState(lynx::pool::snapshot(), false);
+    lynx::http_api::syncConnectionStatus(true);
     g_lastHeartbeatMs = millis();
   }
 
@@ -195,12 +214,15 @@ void loop() {
   if (!g_wasConnected && connected) {
     Serial.println(F("[main] Wi‑Fi restored — posting state"));
     lynx::http_api::postState(lynx::pool::snapshot(), false);
+    lynx::http_api::syncConnectionStatus(true);
     g_lastHeartbeatMs = now;
     g_lastPollMs = now;
   }
   g_wasConnected = connected;
 
   if (connected) {
+    lynx::http_api::syncConnectionStatus(false);
+
     if (now - g_lastPollMs >= LYNX_CMD_POLL_MS) {
       g_lastPollMs = now;
       lynx::http_api::CmdResult cmd;

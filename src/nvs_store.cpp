@@ -14,6 +14,21 @@ bool g_ready = false;
 
 constexpr const char* kNs = "lynx_pm";
 
+String last4Alphanumeric(const String& serialIn) {
+  String alnum;
+  alnum.reserve(serialIn.length());
+  for (size_t i = 0; i < serialIn.length(); ++i) {
+    const char c = serialIn.charAt(i);
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+      alnum += (char)((c >= 'a' && c <= 'z') ? (c - 'a' + 'A') : c);
+    }
+  }
+  if (alnum.length() <= 4) {
+    return alnum;
+  }
+  return alnum.substring(alnum.length() - 4);
+}
+
 }  // namespace
 
 bool begin() {
@@ -44,8 +59,7 @@ void factoryResetKeepIdentity() {
   if (!g_ready) {
     return;
   }
-  // Serial / factory device_id live in nvs_fact and are not touched here.
-  // Keep a runtime device_id copy only if factory has none yet (legacy).
+  // Serial / factory device_id / QR live in nvs_fact and are not touched here.
   String deviceId;
   if (!factory::getDeviceId(deviceId) || deviceId.length() == 0) {
     deviceId = g_prefs.getString("device_id", "");
@@ -59,8 +73,22 @@ void factoryResetKeepIdentity() {
   g_prefs.putUChar("solar_mode", 0);
   g_prefs.putBool("light_on", false);
   g_prefs.putUChar("light_lvl", 100);
-  // Re-seed PoolMan-XXXX from durable factory serial (custom name was cleared).
-  ensureDefaultDisplayName();
+  forceDefaultDisplayName();
+}
+
+void clearOwnership(const String* freshQrPayload) {
+  if (!g_ready) {
+    return;
+  }
+  clearDeviceToken();
+  clearClaimSecret();
+  setOwnerBound(false);
+  clearLocation();
+  forceDefaultDisplayName();
+  if (freshQrPayload && freshQrPayload->length() > 0) {
+    factory::setQrPayload(*freshQrPayload);
+  }
+  Serial.println(F("[nvs] ownership cleared — serial+QR kept (pre_provisioned)"));
 }
 
 bool getSerial(String& out) {
@@ -172,15 +200,11 @@ bool setDisplayName(const String& name) {
 }
 
 String defaultDisplayNameFromSerial(const String& serialIn) {
-  String serial = serialIn;
-  serial.trim();
-  serial.toUpperCase();
-  if (serial.length() < 4) {
-    return String(LYNX_PRODUCT_NAME);
+  const String last4 = last4Alphanumeric(serialIn);
+  if (last4.length() == 0) {
+    return String(LYNX_PRODUCT_LABEL);
   }
-  String last4 = serial.substring(serial.length() - 4);
-  last4.toUpperCase();
-  return String(LYNX_PRODUCT_NAME) + "-" + last4;
+  return String(LYNX_PRODUCT_LABEL) + "-" + last4;
 }
 
 bool ensureDefaultDisplayName() {
@@ -189,7 +213,22 @@ bool ensureDefaultDisplayName() {
   }
   String existing;
   if (getDisplayName(existing) && existing.length() > 0) {
+    // Upgrade legacy SoftAP-style default PoolMan-XXXX → Lynx PoolMan-XXXX.
+    String serial;
+    if (getSerial(serial) && serial.length() >= 4) {
+      const String legacy = String(LYNX_PRODUCT_NAME) + "-" + last4Alphanumeric(serial);
+      if (existing.equalsIgnoreCase(legacy)) {
+        return forceDefaultDisplayName();
+      }
+    }
     return true;
+  }
+  return forceDefaultDisplayName();
+}
+
+bool forceDefaultDisplayName() {
+  if (!g_ready) {
+    return false;
   }
   String serial;
   if (!getSerial(serial) || serial.length() < 4) {
@@ -211,6 +250,10 @@ bool getLocation(String& out) {
 bool setLocation(const String& location) {
   g_prefs.putString("location", location);
   return true;
+}
+
+void clearLocation() {
+  g_prefs.remove("location");
 }
 
 bool loadLastState(uint8_t& pumpMode, uint8_t& solarMode, bool& lightOn, uint8_t& lightLevel) {

@@ -16,7 +16,10 @@ constexpr const char* kPartition = "nvs_fact";
 constexpr const char* kNs = "factory";
 
 constexpr const char* kSerialKey = "serial";
-constexpr const char* kQrKey = "qr_url";
+/** Preferred opaque provisioning QR payload (lynxdevices:claim:…). */
+constexpr const char* kQrPayloadKey = "qr_payload";
+/** Legacy claim URL key — read for migration; new writes go to qr_payload. */
+constexpr const char* kQrLegacyKey = "qr_url";
 constexpr const char* kDeviceIdKey = "device_id";
 constexpr const char* kTouchKey = "touch5";
 constexpr const char* kMigratedKey = "migrated";
@@ -65,6 +68,50 @@ bool serialLooksValid(const String& serial) {
   return true;
 }
 
+bool qrPayloadLooksValid(const String& q) {
+  if (q.length() == 0 || q.length() > 480) {
+    return false;
+  }
+  // Opaque Lynx Devices claim payload (preferred).
+  if (q.startsWith("lynxdevices:claim:")) {
+    // lynxdevices:claim:1:<uuid>:<secret> — at least 4 colon-separated segments.
+    int colons = 0;
+    for (size_t i = 0; i < q.length(); ++i) {
+      if (q.charAt(i) == ':') {
+        ++colons;
+      }
+    }
+    return colons >= 4;
+  }
+  // Legacy https claim URL (transition).
+  if (q.startsWith("https://") || q.startsWith("http://")) {
+    return q.indexOf("/claim") >= 0 || q.indexOf("claim?") >= 0 || q.indexOf("c=") >= 0;
+  }
+  // Structured JSON companion {v,kind,device_id,claim_secret} — store as-is if short.
+  if (q.startsWith("{") && q.indexOf("\"kind\"") >= 0 && q.indexOf("claim") >= 0) {
+    return true;
+  }
+  return false;
+}
+
+void migrateLegacyQrKeyIfNeeded() {
+  if (!g_ready) {
+    return;
+  }
+  const String modern = g_prefs.getString(kQrPayloadKey, "");
+  if (modern.length() > 0) {
+    return;
+  }
+  const String legacy = g_prefs.getString(kQrLegacyKey, "");
+  if (legacy.length() == 0) {
+    return;
+  }
+  if (g_prefs.putString(kQrPayloadKey, legacy) == legacy.length()) {
+    g_prefs.remove(kQrLegacyKey);
+    Serial.println(F("[factory] migrated qr_url → qr_payload"));
+  }
+}
+
 }  // namespace
 
 bool begin() {
@@ -79,6 +126,7 @@ bool begin() {
     return false;
   }
   g_ready = true;
+  migrateLegacyQrKeyIfNeeded();
   String serial;
   getSerial(serial);
   Serial.printf("[factory] ready partition=%s serial=%s\n", kPartition,
@@ -124,34 +172,49 @@ bool setSerialIfEmpty(const String& serialIn) {
   return ok;
 }
 
-bool getQrUrl(String& out) {
+bool getQrPayload(String& out) {
   out = "";
   if (!g_ready) {
     return false;
   }
-  out = g_prefs.getString(kQrKey, "");
+  migrateLegacyQrKeyIfNeeded();
+  out = g_prefs.getString(kQrPayloadKey, "");
+  if (out.length() == 0) {
+    out = g_prefs.getString(kQrLegacyKey, "");
+  }
   return out.length() > 0;
 }
 
-bool setQrUrl(const String& qrUrl) {
+bool setQrPayload(const String& qrIn) {
   if (!g_ready) {
     return false;
   }
-  String q = qrUrl;
+  String q = qrIn;
   q.trim();
-  if (q.length() == 0 || q.length() > 480) {
-    Serial.println(F("[factory] setQrUrl rejected — empty or too long"));
+  if (!qrPayloadLooksValid(q)) {
+    Serial.println(F("[factory] setQrPayload rejected — empty, too long, or bad format"));
     return false;
   }
-  const size_t n = g_prefs.putString(kQrKey, q);
+  const size_t n = g_prefs.putString(kQrPayloadKey, q);
   const bool ok = n == q.length();
-  Serial.printf("[factory] qr_url %s len=%u\n", ok ? "ok" : "fail", (unsigned)q.length());
+  if (ok) {
+    g_prefs.remove(kQrLegacyKey);
+  }
+  Serial.printf("[factory] qr_payload %s len=%u\n", ok ? "ok" : "fail", (unsigned)q.length());
   return ok;
+}
+
+bool getQrUrl(String& out) {
+  return getQrPayload(out);
+}
+
+bool setQrUrl(const String& qrUrl) {
+  return setQrPayload(qrUrl);
 }
 
 bool getProvisioningQr(String& out) {
   // TFT / PP-18: encode this string as the on-screen provisioning QR.
-  return getQrUrl(out);
+  return getQrPayload(out);
 }
 
 bool hasProvisioningQr() {
@@ -164,7 +227,7 @@ bool loadProvisioningPayload(ProvisioningPayload& out) {
   out.hasQr = false;
   getSerial(out.serial);
   getDeviceId(out.deviceId);
-  out.hasQr = getProvisioningQr(out.qrUrl);
+  out.hasQr = getProvisioningQr(out.qrPayload);
   return out.hasQr;
 }
 
@@ -238,6 +301,7 @@ void migrateFromLegacyIfNeeded() {
     return;
   }
   if (g_prefs.getBool(kMigratedKey, false)) {
+    migrateLegacyQrKeyIfNeeded();
     return;
   }
 
@@ -279,6 +343,7 @@ void migrateFromLegacyIfNeeded() {
     hw.end();
   }
 
+  migrateLegacyQrKeyIfNeeded();
   g_prefs.putBool(kMigratedKey, true);
 }
 

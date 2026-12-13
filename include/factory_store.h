@@ -7,7 +7,8 @@
  * Ace Host multi-part USB flash (those images do not write 0xFEC000).
  *
  * Serial is write-once once assigned at Admin pre-provisioning registration.
- * QR / claim URL may be updated (e.g. reissue-claim). Touch cal lives here too.
+ * Provisioning QR payload (opaque `lynxdevices:claim:1:…`) may be updated
+ * (reissue-claim / Remove Device release). Touch cal lives here too.
  */
 
 #include <Arduino.h>
@@ -29,16 +30,20 @@ bool setSerialIfEmpty(const String& serial);
 bool hasSerial();
 
 /**
- * Low-level claim URL storage (Ace Host `claim.qr_url`).
- * Prefer getProvisioningQr / loadProvisioningPayload for UI (TFT QR button).
+ * Provisioning QR text stored in factory NVS.
+ * Preferred: opaque `lynxdevices:claim:1:<device_id>:<claim_secret>`.
+ * Legacy https claim URLs still accepted for transition.
  */
+bool getQrPayload(String& out);
+bool setQrPayload(const String& qrPayload);
+
+/** @deprecated Prefer getQrPayload / setQrPayload (aliases). */
 bool getQrUrl(String& out);
 bool setQrUrl(const String& qrUrl);
 
 /**
  * Read API for TFT / UI: the provisioning claim payload to encode in a QR.
- * This is the stable claim URL from Admin register (e.g.
- * https://…/claim?d=<device_id>&c=<secret>&v=1). Returns false if unset.
+ * Returns false if unset.
  */
 bool getProvisioningQr(String& out);
 bool hasProvisioningQr();
@@ -46,12 +51,12 @@ bool hasProvisioningQr();
 /** Bundled identity snapshot for splash / provisioning UI. */
 struct ProvisioningPayload {
   String serial;
-  String qrUrl;     // same string as getProvisioningQr — encode this in the QR
+  String qrPayload;  // encode this in the on-device / printed QR
   String deviceId;
   bool hasQr;
 };
 
-/** Fills serial/device_id when present; returns true only when qrUrl is non-empty. */
+/** Fills serial/device_id when present; returns true only when qrPayload is non-empty. */
 bool loadProvisioningPayload(ProvisioningPayload& out);
 
 bool getDeviceId(String& out);

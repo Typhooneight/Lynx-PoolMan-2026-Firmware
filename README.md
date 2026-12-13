@@ -52,15 +52,16 @@ Out of MVP: Ethernet, HV board, voice, NRF24 (stub only), full timer UI.
 
 | Item | Value |
 |------|--------|
-| Advertised name | `Lynx-{last4 serial}` (`ble_name_prefix` = `Lynx-`) — BLE discovery only |
-| Default display name | `PoolMan-{last4 serial}` (`LYNX_PRODUCT_NAME`) — TFT / Ace Host / iOS; set on factory serial assign when empty |
+| Advertised name | `Lynx-{last4 serial}` (`ble_name_prefix` = `Lynx-`) — BLE discovery only (iOS `BLEProvisionClient`) |
+| Default display name | `Lynx PoolMan-{last4 serial}` (`LYNX_PRODUCT_LABEL`) — TFT / Ace Host / iOS; seeded on factory serial assign |
+| SoftAP SSID | `PoolMan-{last4}` (`LYNX_PRODUCT_NAME`) |
 | Service | `6e400001-b5a3-f393-e0a9-e50e24dcca9e` |
-| Status (Read/Notify) | `6e400002-b5a3-f393-e0a9-e50e24dcca9e` |
-| Provision (Write) | `6e400003-b5a3-f393-e0a9-e50e24dcca9e` |
+| Status (Read/Notify) | `6e400002-b5a3-f393-e0a9-e50e24dcca9e` — includes `connection_status` |
+| Provision (Write) | `6e400003-b5a3-f393-e0a9-e50e24dcca9e` — Wi‑Fi claim; also `op:release` |
 | Info (Read) | `6e400004-b5a3-f393-e0a9-e50e24dcca9e` |
-| Factory identity (Read/Write) | `6e400005-b5a3-f393-e0a9-e50e24dcca9e` |
+| Factory identity (Read/Write) | `6e400005-b5a3-f393-e0a9-e50e24dcca9e` — serial + `qr_payload` |
 
-Provision write JSON:
+Provision write JSON (owner claim / Wi‑Fi):
 
 ```json
 {
@@ -70,6 +71,15 @@ Provision write JSON:
   "api_base": "https://www.typhooneight.com/lynx_led"
 }
 ```
+
+Factory / release (pre-provision + Remove Device):
+
+```json
+{ "serial": "LYNX-XXXXA3F2", "qr_payload": "lynxdevices:claim:1:…", "device_id": "…" }
+{ "op": "release", "qr_payload": "lynxdevices:claim:1:…" }
+```
+
+See `docs/factory-nvs-identity.md` and Project `docs/provisioning-qr-spec.md`.
 
 ---
 
@@ -81,6 +91,7 @@ Provision write JSON:
 | Solar Off/On/Auto | `set_solar` `{ "mode": "…" }` | Auto uses roof vs pool ΔT |
 | Pool light | `set_light` `{ "on": true, "level": 0..100 }` | |
 | Name / location | `set_name` / `set_location` | Stored in NVS + state |
+| Remove Device | `release` / `release_ownership` | Clears token/owner/location; keeps serial+QR |
 | Temps | (state only) | `temps.pool_c` / `solar_c` / `roof_c` / `ambient_c` |
 | OTA | `ota_nudge` | GitHub Releases HTTPS + sha256 |
 | Ping | `ping` | |

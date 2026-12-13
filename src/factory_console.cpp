@@ -13,20 +13,42 @@ namespace {
 String g_line;
 constexpr size_t kMaxLine = 640;
 
+String extractQrPayload(JsonDocument& doc) {
+  if (!doc["qr_payload"].isNull()) {
+    return doc["qr_payload"].as<String>();
+  }
+  if (!doc["claim"].isNull()) {
+    if (!doc["claim"]["qr_payload"].isNull()) {
+      return doc["claim"]["qr_payload"].as<String>();
+    }
+    if (!doc["claim"]["qr_url"].isNull()) {
+      return doc["claim"]["qr_url"].as<String>();
+    }
+  }
+  if (!doc["qr_url"].isNull()) {
+    return doc["qr_url"].as<String>();
+  }
+  return String();
+}
+
 String snapshotJson() {
   JsonDocument doc;
   String serial;
   factory::getSerial(serial);
   doc["serial"] = serial;
   String qr;
-  factory::getQrUrl(qr);
-  doc["qr_url"] = qr;
+  factory::getQrPayload(qr);
+  doc["qr_payload"] = qr;
+  doc["qr_url"] = qr;  // legacy alias
   String deviceId;
   factory::getDeviceId(deviceId);
   doc["device_id"] = deviceId;
   factory::TouchCal cal{};
   doc["has_cal"] = factory::loadTouch(cal) && cal.valid;
   doc["fw"] = LYNX_FIRMWARE_VERSION;
+  String name;
+  nvs::getDisplayName(name);
+  doc["name"] = name;
   String out;
   serializeJson(doc, out);
   return out;
@@ -47,6 +69,20 @@ void handleSet(const String& jsonBody) {
   bool any = false;
   bool ok = true;
 
+  const String op = doc["op"] | "";
+  if (op.equalsIgnoreCase("release") || op.equalsIgnoreCase("release_ownership") ||
+      op.equalsIgnoreCase("clear_owner")) {
+    const String qr = extractQrPayload(doc);
+    if (qr.length() > 0) {
+      nvs::clearOwnership(&qr);
+    } else {
+      nvs::clearOwnership(nullptr);
+    }
+    Serial.print(F("FACTORY_OK "));
+    Serial.println(snapshotJson());
+    return;
+  }
+
   if (!doc["serial"].isNull()) {
     any = true;
     const String serial = doc["serial"].as<String>();
@@ -64,18 +100,10 @@ void handleSet(const String& jsonBody) {
     }
   }
 
-  if (ok && !doc["qr_url"].isNull()) {
+  const String qr = extractQrPayload(doc);
+  if (ok && qr.length() > 0) {
     any = true;
-    if (!factory::setQrUrl(doc["qr_url"].as<String>())) {
-      Serial.println(F("FACTORY_ERR qr_invalid"));
-      ok = false;
-    }
-  }
-  // Accept alternate key from register response shape
-  if (ok && doc["qr_url"].isNull() && !doc["claim"].isNull() &&
-      !doc["claim"]["qr_url"].isNull()) {
-    any = true;
-    if (!factory::setQrUrl(doc["claim"]["qr_url"].as<String>())) {
+    if (!factory::setQrPayload(qr)) {
       Serial.println(F("FACTORY_ERR qr_invalid"));
       ok = false;
     }
@@ -98,6 +126,24 @@ void handleSet(const String& jsonBody) {
     }
   }
 
+  if (ok && !doc["name"].isNull()) {
+    any = true;
+    const String name = doc["name"].as<String>();
+    if (name.length() > 0) {
+      nvs::setDisplayName(name);
+    }
+  } else if (ok && !doc["display_name"].isNull()) {
+    any = true;
+    const String name = doc["display_name"].as<String>();
+    if (name.length() > 0) {
+      nvs::setDisplayName(name);
+    }
+  }
+
+  if (ok) {
+    nvs::ensureDefaultDisplayName();
+  }
+
   if (!any) {
     Serial.println(F("FACTORY_ERR empty"));
     return;
@@ -105,8 +151,6 @@ void handleSet(const String& jsonBody) {
   if (!ok) {
     return;
   }
-  // Seed display name PoolMan-XXXX once serial is present (does not overwrite custom).
-  nvs::ensureDefaultDisplayName();
   Serial.print(F("FACTORY_OK "));
   Serial.println(snapshotJson());
 }

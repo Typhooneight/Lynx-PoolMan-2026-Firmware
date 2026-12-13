@@ -1,23 +1,45 @@
 #pragma once
 /**
- * Lynx PoolMan BLE GATT UUIDs — shared constants for firmware + iOS.
+ * Lynx PoolMan BLE GATT UUIDs — shared constants for firmware + iOS
+ * `BLEProvisionClient` / `BLEGattUUIDs`.
  *
  * Advertised name: Lynx-{last4 of serial} (Ace Host claim ble_name_prefix = "Lynx-").
- * Provision write payload (UTF-8 JSON):
+ * Default display name (NVS / Ace Host): Lynx PoolMan-{last4} (LYNX_PRODUCT_LABEL).
+ *
+ * Provision write payload (UTF-8 JSON) — owner claim / Wi‑Fi handoff:
  *   {
  *     "wifi_ssid": "...",
  *     "wifi_password": "...",
  *     "device_token": "...",
- *     "api_base": "https://www.typhooneight.com/lynx_led"   // optional
+ *     "api_base": "https://www.typhooneight.com/lynx_led",  // optional
+ *     "device_id": "...",       // optional
+ *     "device_type": "lynx_poolman",  // optional (iOS BLEProvisionPayload)
+ *     "serial": "...",          // optional; write-once when factory empty
+ *     "name": "...",            // optional
+ *     "location": "..."         // optional
  *   }
  *
- * Optional keys (stored when present): "device_id", "serial", "name", "location".
+ * Provision / Factory release (Remove Device) — clears owner while keeping
+ * serial + QR (pre_provisioned). Optional fresh claim QR from Ace Host release:
+ *   { "op": "release", "qr_payload": "lynxdevices:claim:1:<device_id>:<secret>" }
+ * Aliases for op: "release_ownership", "clear_owner".
+ *
  * Prefer Factory characteristic for serial/QR (write-once identity); Provision
  * serial is accepted only when factory serial is still empty.
  *
  * Factory characteristic (read/write) UTF-8 JSON — Admin pre-provisioning:
- *   Write: { "serial":"…", "qr_url":"https://…/claim?…", "device_id":"…" }
- *   Read:  { "serial":"…", "qr_url":"…", "device_id":"…", "has_cal":bool, "fw":"…" }
+ *   Write: {
+ *     "serial":"…",
+ *     "qr_payload":"lynxdevices:claim:1:…",
+ *     "device_id":"…",
+ *     "name":"…"                 // optional display name
+ *   }
+ *   Also accepts nested claim.qr_payload / legacy qr_url / claim.qr_url.
+ *   Read:  {
+ *     "serial":"…", "qr_payload":"…", "device_id":"…",
+ *     "has_cal":bool, "fw":"…", "name":"…"
+ *   }
+ *
  * SoftAP captive portal is also available when Wi‑Fi creds are missing/reset.
  *
  * Status characteristic (read/notify) UTF-8 JSON:
@@ -26,14 +48,19 @@
  *     "serial": "...",
  *     "device_id": "...",
  *     "device_type": "lynx_poolman",
- *     "fw": "0.1.0",
+ *     "fw": "0.1.12",
  *     "has_wifi": true|false,
  *     "wifi_connected": true|false,
  *     "has_token": true|false,
+ *     "owner_bound": true|false,
+ *     "has_qr": true|false,
+ *     "connection_status": "not_connected|connecting_wifi|wifi_connected|connecting_server|connected_server|softap_active",
  *     "provisioning": "idle|ready|joining|done|error"
  *   }
  *
  * iOS CoreBluetooth: mirror these UUID strings exactly (case-insensitive).
+ * BLEProvisionClient discovers service + provision/status/info; factory is used
+ * by Admin / Remove Device refresh paths.
  */
 
 // Lynx PoolMan Provisioning service
@@ -48,5 +75,5 @@
 // Device info snapshot — Read (serial, device_id, device_type, fw, hw)
 #define LYNX_BLE_CHAR_INFO_UUID "6e400004-b5a3-f393-e0a9-e50e24dcca9e"
 
-// Factory identity — Read + Write (serial write-once, qr_url, device_id)
+// Factory identity — Read + Write (serial write-once, qr_payload, device_id)
 #define LYNX_BLE_CHAR_FACTORY_UUID "6e400005-b5a3-f393-e0a9-e50e24dcca9e"

@@ -13,6 +13,14 @@ namespace nvs {
 bool begin();
 void factoryResetKeepIdentity();
 
+/**
+ * Remove Device / Ace Host release: clear owner binding, device token, claim
+ * secret, and location. Keeps factory serial + QR payload (+ device_id) and
+ * Wi‑Fi credentials. Reseeds display name to Lynx PoolMan-{last4}.
+ * Optional qr_payload updates the durable factory QR (fresh claim after release).
+ */
+void clearOwnership(const String* freshQrPayload = nullptr);
+
 bool getSerial(String& out);
 bool setSerial(const String& serial);
 
@@ -42,15 +50,18 @@ bool getDisplayName(String& out);
 bool setDisplayName(const String& name);
 
 /**
- * Default display name: `{LYNX_PRODUCT_NAME}-{last4 serial}` (e.g. PoolMan-F8B8).
- * Uses factory serial when present. Does not overwrite an existing custom name.
- * Returns true if a name is already set or was seeded successfully.
+ * Default display name: `{LYNX_PRODUCT_LABEL}-{last4 alnum serial}`
+ * e.g. Lynx PoolMan-A3F2. Does not overwrite an existing custom name unless
+ * forceResetDisplayName() is used (ownership release).
  */
 String defaultDisplayNameFromSerial(const String& serial);
 bool ensureDefaultDisplayName();
+/** Overwrite display name with product-label default (release / re-seed). */
+bool forceDefaultDisplayName();
 
 bool getLocation(String& out);
 bool setLocation(const String& location);
+void clearLocation();
 
 /** Last control snapshot for power-restore. Modes: 0=off, 1=on, 2=auto. */
 bool loadLastState(uint8_t& pumpMode, uint8_t& solarMode, bool& lightOn, uint8_t& lightLevel);

@@ -6,6 +6,7 @@
  *   GET  /api/device/cmd?wait_ms=&limit=
  *   POST /api/device/cmd/ack
  *   POST /api/device/lwt
+ *   POST /api/device/connection-status
  *
  * Auth: Authorization: Bearer <device_token> + X-Device-Id
  *       (also sends X-Device-Token as firmware fallback).
@@ -36,6 +37,12 @@ bool postState(const pool::Snapshot& snap, bool heartbeat);
 bool pollCmd(CmdResult& out, uint16_t waitMs = 0);
 bool postCmdAck(const String& commandId, const char* result, const char* errorMsg = nullptr);
 bool postLwt(const char* reason = "shutdown");
+
+/**
+ * POST /api/device/connection-status when the wire value changes.
+ * Safe to call frequently; dedupes identical consecutive statuses.
+ */
+bool syncConnectionStatus(bool force = false);
 
 /** True when NVS has both device_id and device_token. */
 bool hasDeviceIdentity();

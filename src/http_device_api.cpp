@@ -19,6 +19,8 @@ constexpr uint16_t kHttpTimeoutMs = 12000;
 
 uint32_t g_lastServerSuccessMs = 0;
 uint8_t g_inFlight = 0;
+String g_lastPostedConnectionStatus;
+uint32_t g_lastConnectionStatusPostMs = 0;
 
 struct InFlightGuard {
   InFlightGuard() { ++g_inFlight; }
@@ -119,6 +121,9 @@ String buildStateJson(const pool::Snapshot& snap, bool heartbeat, const String& 
     doc["heartbeat"] = true;
   }
 
+  // Ace Host LL-65 — optional connection_status on state (also dedicated endpoint).
+  doc["connection_status"] = wifi::connectionStatusWire();
+
   String out;
   serializeJson(doc, out);
   return out;
@@ -158,6 +163,8 @@ bool begin() {
   resetTls();
   g_lastServerSuccessMs = 0;
   g_inFlight = 0;
+  g_lastPostedConnectionStatus = "";
+  g_lastConnectionStatusPostMs = 0;
   Serial.printf("[http] Ace Host client ready (insecure=%d)\n", g_insecureTls ? 1 : 0);
   Serial.printf("[http] api_base=%s\n", apiBase().c_str());
   return true;
@@ -342,6 +349,7 @@ bool postLwt(const char* reason) {
   doc["ts"] = nowMs();
   doc["online"] = false;
   doc["reason"] = reason ? reason : "shutdown";
+  doc["connection_status"] = "not_connected";
   String body;
   serializeJson(doc, body);
 
@@ -357,6 +365,58 @@ bool postLwt(const char* reason) {
   const bool ok = isSuccess(code);
   if (ok) {
     noteServerSuccess();
+    g_lastPostedConnectionStatus = "not_connected";
+  }
+  return ok;
+}
+
+bool syncConnectionStatus(bool force) {
+  if (!wifi::isConnected() || !hasDeviceIdentity()) {
+    return false;
+  }
+
+  const String status = wifi::connectionStatusWire();
+  const uint32_t now = millis();
+  if (!force && status == g_lastPostedConnectionStatus &&
+      (now - g_lastConnectionStatusPostMs) < 15000) {
+    return true;
+  }
+  // SoftAP / not_connected while STA is up still reported; skip spam when unchanged.
+  if (!force && status == g_lastPostedConnectionStatus) {
+    return true;
+  }
+
+  InFlightGuard inflight;
+  String deviceId;
+  String token;
+  if (!identity(deviceId, token)) {
+    return false;
+  }
+
+  JsonDocument doc;
+  doc["v"] = LYNX_API_PAYLOAD_V;
+  doc["device_id"] = deviceId;
+  doc["connection_status"] = status;
+  doc["ts"] = nowMs();
+  String body;
+  serializeJson(doc, body);
+
+  HTTPClient http;
+  const String url = apiBase() + F("/api/device/connection-status");
+  if (!beginRequest(http, url)) {
+    return false;
+  }
+  applyAuth(http, deviceId, token, true);
+  const int code = http.POST(body);
+  endRequest(http);
+  const bool ok = isSuccess(code);
+  if (ok) {
+    noteServerSuccess();
+    g_lastPostedConnectionStatus = status;
+    g_lastConnectionStatusPostMs = now;
+    Serial.printf("[http] connection_status → %s\n", status.c_str());
+  } else {
+    Serial.printf("[http] connection-status → %d\n", code);
   }
   return ok;
 }
