@@ -8,6 +8,7 @@
 #include <math.h>
 
 #include "assets/splash_poolman.h"
+#include "claim_qr.h"
 #include "config.h"
 #include "http_device_api.h"
 #include "hw_cal.h"
@@ -17,6 +18,7 @@
 #include "wifi_manager.h"
 
 #include "driver/gpio.h"
+#include "qrcode.h"
 
 namespace lynx {
 namespace tft_ui {
@@ -56,6 +58,7 @@ bool g_ready = false;
 uint32_t g_lastDrawMs = 0;
 uint32_t g_lastTouchMs = 0;
 bool g_touchDown = false;
+bool g_showingQr = false;
 
 // TFT_eSPI-compatible touch calibration (see Touch_calibrate.ino / setTouch).
 uint16_t g_calX0 = 1;
@@ -150,6 +153,8 @@ Btn g_lightOff = {56, 128, 70, 28, "Off"};
 Btn g_lightOn = {132, 128, 70, 28, "On"};
 Btn g_levelMinus = {208, 128, 34, 28, "-"};
 Btn g_levelPlus = {280, 128, 34, 28, "+"};
+// Claim QR — bottom-right corner (over temps panel).
+Btn g_qrBtn = {288, 208, 28, 28, "QR"};
 
 int16_t mapTouch(int16_t v, int16_t inMin, int16_t inMax, int16_t outMax) {
   if (v < inMin) {
@@ -466,6 +471,116 @@ void publishIfOnline() {
   }
 }
 
+void drawQrButton() {
+  // Compact square so it sits in the temps panel corner without looking like SoftAP.
+  g_tft.fillRoundRect(g_qrBtn.x, g_qrBtn.y, g_qrBtn.w, g_qrBtn.h, 4, COL_BTN);
+  g_tft.drawRoundRect(g_qrBtn.x, g_qrBtn.y, g_qrBtn.w, g_qrBtn.h, 4, COL_ACCENT);
+  g_tft.setTextSize(1);
+  g_tft.setTextColor(COL_ACCENT);
+  const int16_t tw = (int16_t)(strlen(g_qrBtn.label) * 6);
+  g_tft.setCursor(g_qrBtn.x + (g_qrBtn.w - tw) / 2, g_qrBtn.y + 10);
+  g_tft.print(g_qrBtn.label);
+}
+
+/** Encode + draw claim URL as a scannable QR; returns false if encode fails. */
+bool drawQrMatrix(const char* text) {
+  // Version 12 ≈ 213 byte capacity @ ECC_LOW — enough for Ace Host claim URLs.
+  constexpr uint8_t kMaxVersion = 12;
+  uint8_t qrcodeData[qrcode_getBufferSize(kMaxVersion)];
+  QRCode qrcode;
+
+  int8_t ok = -1;
+  uint8_t usedVersion = 0;
+  for (uint8_t v = 3; v <= kMaxVersion; ++v) {
+    ok = qrcode_initText(&qrcode, qrcodeData, v, ECC_LOW, text);
+    if (ok == 0) {
+      usedVersion = v;
+      break;
+    }
+  }
+  if (ok != 0) {
+    Serial.printf("[tft] QR encode failed for %u-byte payload\n", (unsigned)strlen(text));
+    return false;
+  }
+
+  // Leave room for title + hint; keep modules square.
+  constexpr int16_t kTop = 28;
+  constexpr int16_t kBottom = 22;
+  const int16_t availW = kW - 16;
+  const int16_t availH = kH - kTop - kBottom;
+  int16_t scale = availW / qrcode.size;
+  if ((availH / qrcode.size) < scale) {
+    scale = availH / qrcode.size;
+  }
+  if (scale < 1) {
+    scale = 1;
+  }
+  const int16_t qrPx = (int16_t)(qrcode.size * scale);
+  const int16_t ox = (int16_t)((kW - qrPx) / 2);
+  const int16_t oy = (int16_t)(kTop + (availH - qrPx) / 2);
+
+  // White quiet zone + black modules (phone cameras prefer this).
+  g_tft.fillRect(ox - 4, oy - 4, qrPx + 8, qrPx + 8, ILI9341_WHITE);
+  for (uint8_t y = 0; y < qrcode.size; ++y) {
+    for (uint8_t x = 0; x < qrcode.size; ++x) {
+      if (qrcode_getModule(&qrcode, x, y)) {
+        g_tft.fillRect(ox + (int16_t)x * scale, oy + (int16_t)y * scale, scale, scale, ILI9341_BLACK);
+      }
+    }
+    if ((y & 0x07) == 0) {
+      yield();
+    }
+  }
+  Serial.printf("[tft] claim QR v%u size=%u scale=%d\n", (unsigned)usedVersion, (unsigned)qrcode.size,
+                (int)scale);
+  return true;
+}
+
+void redrawNow();  // defined below — used by hideQrOverlay
+
+void showQrOverlay() {
+  g_showingQr = true;
+  digitalWrite(LYNX_TOUCH_CS, HIGH);
+  g_tft.fillScreen(COL_BG);
+
+  g_tft.setTextSize(2);
+  g_tft.setTextColor(COL_ACCENT);
+  g_tft.setCursor(8, 6);
+  g_tft.print(F("Claim QR"));
+
+  String url;
+  const bool have = claim_qr::getUrl(url);
+  bool drawn = false;
+  if (have) {
+    drawn = drawQrMatrix(url.c_str());
+  }
+
+  g_tft.setTextSize(1);
+  if (!have || !drawn) {
+    g_tft.setTextColor(COL_WARN);
+    g_tft.setCursor(16, 70);
+    g_tft.println(F("No claim QR in factory NVS."));
+    g_tft.setTextColor(COL_MUTED);
+    g_tft.setCursor(16, 90);
+    g_tft.println(F("After Admin register, write"));
+    g_tft.setCursor(16, 104);
+    g_tft.println(F("FACTORY_SET {qr_url:...}."));
+    g_tft.setCursor(16, 126);
+    g_tft.println(F("Scan with Lynx Devices."));
+    g_tft.setCursor(16, 140);
+    g_tft.println(F("SoftAP is not used."));
+  }
+
+  g_tft.setTextColor(COL_MUTED);
+  g_tft.setCursor(8, kH - 14);
+  g_tft.print(F("Tap anywhere to close"));
+}
+
+void hideQrOverlay() {
+  g_showingQr = false;
+  redrawNow();
+}
+
 void drawFull(const pool::Snapshot& s) {
   g_tft.fillScreen(COL_BG);
 
@@ -556,6 +671,9 @@ void drawFull(const pool::Snapshot& s) {
   drawTemp(160, 196, "Solar", s.tempSolarValid, s.tempSolarC);
   drawTemp(16, 214, "Roof", s.tempRoofValid, s.tempRoofC);
   drawTemp(160, 214, "Amb", s.tempAmbientValid, s.tempAmbientC);
+
+  // Provisioning QR entry (bottom-right) — Lynx Devices scan; not SoftAP.
+  drawQrButton();
 }
 
 void redrawNow() {
@@ -567,6 +685,12 @@ void redrawNow() {
 }
 
 void handleTouch(int16_t x, int16_t y) {
+  if (hit(g_qrBtn, x, y)) {
+    Serial.println(F("[tft] open claim QR overlay"));
+    showQrOverlay();
+    return;
+  }
+
   // Pump
   if (hit(g_pumpBtns[0], x, y)) {
     pool::setPumpMode(pool::Mode::Off, true);
@@ -724,9 +848,20 @@ void loop() {
   const bool down = readTouch(sx, sy);
   if (down && !g_touchDown && (now - g_lastTouchMs) > 250) {
     g_lastTouchMs = now;
-    handleTouch(sx, sy);
+    if (g_showingQr) {
+      // Any subsequent touch exits back to the main page.
+      Serial.println(F("[tft] close claim QR overlay"));
+      hideQrOverlay();
+    } else {
+      handleTouch(sx, sy);
+    }
   }
   g_touchDown = down;
+
+  // While QR overlay is up, skip main-page fingerprint redraws.
+  if (g_showingQr) {
+    return;
+  }
 
   // Poll for remote/state changes ~1 Hz; redraw only when UI fingerprint changes.
   if (now - g_lastDrawMs >= 1000) {

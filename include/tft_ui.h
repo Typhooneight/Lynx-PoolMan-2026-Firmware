@@ -5,6 +5,10 @@
  *
  * Boot: 4s splash (pool scene + logo). Tap during splash runs touch
  * calibration (TFT_eSPI-compatible calData[5]) stored in factory nvs_fact.
+ *
+ * Main UI: small bottom-right button opens a full-screen claim QR overlay
+ * (lynx::factory::getProvisioningQr). Any subsequent touch returns to the
+ * main page. SoftAP is not used — provisioning remains BLE + Lynx Devices QR.
  */
 
 #include <Arduino.h>
