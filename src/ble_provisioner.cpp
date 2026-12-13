@@ -393,7 +393,8 @@ ServerCallbacks g_serverCbs;
 }  // namespace
 
 bool begin() {
-  g_advName = String(LYNX_BLE_NAME_PREFIX) + last4Suffix();
+  // GAP name = product label + last4 serial, e.g. Lynx PoolMan-EGQW (not Lynx-EGQW).
+  g_advName = String(LYNX_PRODUCT_LABEL) + "-" + last4Suffix();
   NimBLEDevice::init(g_advName.c_str());
   NimBLEDevice::setPower(ESP_PWR_LVL_P9);
 

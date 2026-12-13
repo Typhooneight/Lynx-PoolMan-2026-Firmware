@@ -85,7 +85,7 @@ FACTORY_SET {"op":"release","qr_payload":"lynxdevices:claim:1:…"}
 
 Responses: `FACTORY {…}`, `FACTORY_OK {…}`, or `FACTORY_ERR <reason>` (`serial_locked`, `bad_json`, …).
 
-Then reboot (or wait for BLE advertising restart) so the advertised name becomes `Lynx-` + last 4 of serial.
+Then reboot (or wait for BLE advertising restart) so the advertised name becomes `Lynx PoolMan-` + last 4 of serial.
 
 ### BLE GATT (aligned with iOS `BLEProvisionClient` / `BLEGattUUIDs`)
 
@@ -133,6 +133,6 @@ Firmware derives wire values from SoftAP / STA / Ace Host HTTPS link (same logic
 
 | Surface | Format | Example |
 |---------|--------|---------|
-| BLE advertise | `Lynx-{last4}` | `Lynx-A3F2` |
+| BLE advertise | `Lynx PoolMan-{last4}` | `Lynx PoolMan-A3F2` |
 | SoftAP SSID | `PoolMan-{last4}` | `PoolMan-A3F2` |
 | Default display name | `Lynx PoolMan-{last4}` | `Lynx PoolMan-A3F2` |
