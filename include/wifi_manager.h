@@ -40,5 +40,12 @@ void stopSoftAp();
 /** SoftAP SSID currently advertised (empty if inactive). */
 String softApSsid();
 
+/**
+ * Ace Host `connection_status` wire value derived from SoftAP / STA / HTTPS link:
+ * not_connected | connecting_wifi | wifi_connected | connecting_server |
+ * connected_server | softap_active
+ */
+String connectionStatusWire();
+
 }  // namespace wifi
 }  // namespace lynx

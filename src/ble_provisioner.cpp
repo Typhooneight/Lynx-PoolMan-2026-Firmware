@@ -8,6 +8,7 @@
 #include "config.h"
 #include "factory_store.h"
 #include "nvs_store.h"
+#include "wifi_manager.h"
 
 namespace lynx {
 namespace ble {
@@ -28,13 +29,38 @@ bool hasStoredWifi() {
   return nvs::getWifiSsid(ssid) && ssid.length() > 0;
 }
 
+String extractQrPayload(JsonDocument& doc) {
+  if (!doc["qr_payload"].isNull()) {
+    return doc["qr_payload"].as<String>();
+  }
+  if (!doc["claim"].isNull()) {
+    if (!doc["claim"]["qr_payload"].isNull()) {
+      return doc["claim"]["qr_payload"].as<String>();
+    }
+    if (!doc["claim"]["qr_url"].isNull()) {
+      return doc["claim"]["qr_url"].as<String>();
+    }
+  }
+  if (!doc["qr_url"].isNull()) {
+    return doc["qr_url"].as<String>();
+  }
+  return String();
+}
+
+bool isReleaseOp(const String& op) {
+  return op.equalsIgnoreCase("release") || op.equalsIgnoreCase("release_ownership") ||
+         op.equalsIgnoreCase("clear_owner");
+}
+
 String buildFactoryJson() {
   JsonDocument doc;
   String serial;
   factory::getSerial(serial);
   doc["serial"] = serial;
   String qr;
-  factory::getQrUrl(qr);
+  factory::getQrPayload(qr);
+  doc["qr_payload"] = qr;
+  // Legacy alias for older Admin / tooling paths.
   doc["qr_url"] = qr;
   String deviceId;
   factory::getDeviceId(deviceId);
@@ -42,6 +68,9 @@ String buildFactoryJson() {
   factory::TouchCal cal{};
   doc["has_cal"] = factory::loadTouch(cal) && cal.valid;
   doc["fw"] = LYNX_FIRMWARE_VERSION;
+  String name;
+  nvs::getDisplayName(name);
+  doc["name"] = name;
   String out;
   serializeJson(doc, out);
   return out;
@@ -50,9 +79,17 @@ String buildFactoryJson() {
 String last4Suffix() {
   String serial;
   if (factory::getSerial(serial) && serial.length() >= 4) {
-    String s = serial.substring(serial.length() - 4);
-    s.toUpperCase();
-    return s;
+    // Prefer last 4 alphanumeric (matches Ace Host defaultDisplayName).
+    String alnum;
+    for (size_t i = 0; i < serial.length(); ++i) {
+      const char c = serial.charAt(i);
+      if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+        alnum += (char)((c >= 'a' && c <= 'z') ? (c - 'a' + 'A') : c);
+      }
+    }
+    if (alnum.length() >= 4) {
+      return alnum.substring(alnum.length() - 4);
+    }
   }
   String deviceId;
   if (nvs::getDeviceId(deviceId) && deviceId.length() > 0) {
@@ -90,6 +127,9 @@ String buildStatusJson() {
   doc["wifi_connected"] = WiFi.status() == WL_CONNECTED;
   String token;
   doc["has_token"] = nvs::getDeviceToken(token) && token.length() > 0;
+  doc["owner_bound"] = nvs::getOwnerBound();
+  doc["has_qr"] = factory::hasProvisioningQr();
+  doc["connection_status"] = wifi::connectionStatusWire();
   doc["provisioning"] = g_provisioningState;
   String out;
   serializeJson(doc, out);
@@ -114,6 +154,8 @@ String buildInfoJson() {
   String location;
   nvs::getLocation(location);
   doc["location"] = location;
+  doc["connection_status"] = wifi::connectionStatusWire();
+  doc["owner_bound"] = nvs::getOwnerBound();
   String out;
   serializeJson(doc, out);
   return out;
@@ -126,6 +168,45 @@ void notifyStatus() {
   const String json = buildStatusJson();
   g_statusChar->setValue(json.c_str());
   g_statusChar->notify();
+}
+
+void applyFactoryIdentity(JsonDocument& doc) {
+  if (!doc["serial"].isNull()) {
+    const String serial = doc["serial"].as<String>();
+    if (serial.length() > 0 && !factory::setSerialIfEmpty(serial)) {
+      String existing;
+      if (!(factory::getSerial(existing) && existing.equalsIgnoreCase(serial))) {
+        Serial.println(F("[ble] factory serial locked/invalid"));
+      }
+    }
+  }
+
+  const String qr = extractQrPayload(doc);
+  if (qr.length() > 0) {
+    factory::setQrPayload(qr);
+  }
+
+  if (!doc["device_id"].isNull()) {
+    const String id = doc["device_id"].as<String>();
+    if (id.length() > 0) {
+      factory::setDeviceIdIfEmpty(id);
+      nvs::setDeviceId(id);
+    }
+  }
+
+  if (!doc["name"].isNull()) {
+    const String name = doc["name"].as<String>();
+    if (name.length() > 0) {
+      nvs::setDisplayName(name);
+    }
+  } else if (!doc["display_name"].isNull()) {
+    const String name = doc["display_name"].as<String>();
+    if (name.length() > 0) {
+      nvs::setDisplayName(name);
+    }
+  }
+
+  nvs::ensureDefaultDisplayName();
 }
 
 class ProvisionCallbacks : public NimBLECharacteristicCallbacks {
@@ -142,6 +223,27 @@ class ProvisionCallbacks : public NimBLECharacteristicCallbacks {
       Serial.println(F("[ble] provision JSON parse error"));
       g_provisioningState = "error";
       notifyStatus();
+      return;
+    }
+
+    const String op = doc["op"] | "";
+    if (isReleaseOp(op)) {
+      const String qr = extractQrPayload(doc);
+      if (qr.length() > 0) {
+        nvs::clearOwnership(&qr);
+      } else {
+        nvs::clearOwnership(nullptr);
+      }
+      g_provisioningState = "ready";
+      g_provisionReceived = false;
+      if (g_infoChar) {
+        g_infoChar->setValue(buildInfoJson().c_str());
+      }
+      if (g_factoryChar) {
+        g_factoryChar->setValue(buildFactoryJson().c_str());
+      }
+      notifyStatus();
+      Serial.println(F("[ble] ownership released — serial+QR kept"));
       return;
     }
 
@@ -191,6 +293,11 @@ class ProvisionCallbacks : public NimBLECharacteristicCallbacks {
         factory::setSerialIfEmpty(serial);
       }
     }
+    // Optional opaque QR on provision path (usually already in factory NVS).
+    const String qr = extractQrPayload(doc);
+    if (qr.length() > 0) {
+      factory::setQrPayload(qr);
+    }
     if (!doc["name"].isNull()) {
       const String name = doc["name"].as<String>();
       if (name.length() > 0) {
@@ -198,8 +305,14 @@ class ProvisionCallbacks : public NimBLECharacteristicCallbacks {
       } else {
         nvs::ensureDefaultDisplayName();
       }
+    } else if (!doc["display_name"].isNull()) {
+      const String name = doc["display_name"].as<String>();
+      if (name.length() > 0) {
+        nvs::setDisplayName(name);
+      } else {
+        nvs::ensureDefaultDisplayName();
+      }
     } else {
-      // BLE provision default: PoolMan-{last4} from factory serial when unset.
       nvs::ensureDefaultDisplayName();
     }
     if (!doc["location"].isNull()) {
@@ -229,29 +342,20 @@ class FactoryCallbacks : public NimBLECharacteristicCallbacks {
       return;
     }
 
-    if (!doc["serial"].isNull()) {
-      const String serial = doc["serial"].as<String>();
-      if (serial.length() > 0 && !factory::setSerialIfEmpty(serial)) {
-        String existing;
-        if (!(factory::getSerial(existing) && existing.equalsIgnoreCase(serial))) {
-          Serial.println(F("[ble] factory serial locked/invalid"));
-        }
+    const String op = doc["op"] | "";
+    if (isReleaseOp(op)) {
+      const String qr = extractQrPayload(doc);
+      if (qr.length() > 0) {
+        nvs::clearOwnership(&qr);
+      } else {
+        nvs::clearOwnership(nullptr);
       }
+      g_provisioningState = "ready";
+      Serial.println(F("[ble] factory release — ownership cleared"));
+    } else {
+      applyFactoryIdentity(doc);
+      Serial.println(F("[ble] factory identity stored (nvs_fact)"));
     }
-    if (!doc["qr_url"].isNull()) {
-      factory::setQrUrl(doc["qr_url"].as<String>());
-    } else if (!doc["claim"].isNull() && !doc["claim"]["qr_url"].isNull()) {
-      factory::setQrUrl(doc["claim"]["qr_url"].as<String>());
-    }
-    if (!doc["device_id"].isNull()) {
-      const String id = doc["device_id"].as<String>();
-      if (id.length() > 0) {
-        factory::setDeviceIdIfEmpty(id);
-        nvs::setDeviceId(id);
-      }
-    }
-    // Factory register path: seed PoolMan-XXXX when display name still empty.
-    nvs::ensureDefaultDisplayName();
 
     if (g_factoryChar) {
       g_factoryChar->setValue(buildFactoryJson().c_str());
@@ -260,7 +364,6 @@ class FactoryCallbacks : public NimBLECharacteristicCallbacks {
       g_infoChar->setValue(buildInfoJson().c_str());
     }
     notifyStatus();
-    Serial.println(F("[ble] factory identity stored (nvs_fact)"));
   }
 
   void onRead(NimBLECharacteristic* characteristic) override {

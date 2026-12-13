@@ -17,6 +17,6 @@
 // #define LYNX_DEV_DEVICE_TOKEN "replace-with-provisioned-token"
 // #define LYNX_DEV_API_BASE "https://www.typhooneight.com/lynx_led"
 // #define LYNX_DEV_SERIAL "PMAN-SMOKE01"
-// Optional override; omit to get default PoolMan-{last4 of serial}.
-// #define LYNX_DEV_NAME "PoolMan-SMO1"
+// Optional override; omit to get default Lynx PoolMan-{last4 of serial}.
+// #define LYNX_DEV_NAME "Lynx PoolMan-SMO1"
 // #define LYNX_DEV_LOCATION "Backyard"

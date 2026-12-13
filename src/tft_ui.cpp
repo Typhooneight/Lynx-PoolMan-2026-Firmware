@@ -564,7 +564,7 @@ void showQrOverlay() {
     g_tft.setCursor(16, 90);
     g_tft.println(F("After Admin register, write"));
     g_tft.setCursor(16, 104);
-    g_tft.println(F("FACTORY_SET {qr_url:...}."));
+    g_tft.println(F("FACTORY_SET {qr_payload:...}."));
     g_tft.setCursor(16, 126);
     g_tft.println(F("Scan with Lynx Devices."));
     g_tft.setCursor(16, 140);

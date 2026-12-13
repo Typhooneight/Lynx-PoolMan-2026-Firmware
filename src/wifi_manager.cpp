@@ -347,6 +347,24 @@ void stopSoftAp() { stopSoftApInternal(); }
 
 String softApSsid() { return g_softApName; }
 
+String connectionStatusWire() {
+  switch (resolveLedMode()) {
+    case LedMode::SoftApActive:
+      return F("softap_active");
+    case LedMode::ConnectingWifi:
+      return F("connecting_wifi");
+    case LedMode::WifiConnected:
+      return F("wifi_connected");
+    case LedMode::ConnectingServer:
+      return F("connecting_server");
+    case LedMode::ServerConnected:
+      return F("connected_server");
+    case LedMode::Off:
+    default:
+      return F("not_connected");
+  }
+}
+
 void loop() {
   handleButton();
   serviceSoftAp();
