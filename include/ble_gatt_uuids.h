@@ -11,7 +11,7 @@
  *     "wifi_ssid": "...",
  *     "wifi_password": "...",
  *     "device_token": "...",
- *     "api_base": "https://www.typhooneight.com/lynx_led",  // optional
+ *     "api_base": "https://www.typhooneight.com/lynxdevices",  // optional
  *     "device_id": "...",       // optional
  *     "device_type": "lynx_poolman",  // optional (iOS BLEProvisionPayload)
  *     "serial": "...",          // optional; write-once when factory empty
@@ -19,10 +19,15 @@
  *     "location": "..."         // optional
  *   }
  *
+ * Provision characteristic is WRITE (with response) only so CoreBluetooth uses
+ * reliable long writes for ~300–500+ byte JSON (WRITE_NR cannot fragment).
+ * Peripheral requests MTU 517. SoftAP is paused while a BLE central is connected.
+ *
  * Provision / Factory release (Remove Device) — clears owner while keeping
  * serial + QR (pre_provisioned). Optional fresh claim QR from Ace Host release:
  *   { "op": "release", "qr_payload": "lynxdevices:claim:1:<device_id>:<secret>" }
  * Aliases for op: "release_ownership", "clear_owner".
+ * Also accepts iOS legacy field `"action": "release"` as an alias for `op`.
  *
  * Prefer Factory characteristic for serial/QR (write-once identity); Provision
  * serial is accepted only when factory serial is still empty.
@@ -48,7 +53,7 @@
  *     "serial": "...",
  *     "device_id": "...",
  *     "device_type": "lynx_poolman",
- *     "fw": "0.1.13",
+ *     "fw": "0.1.14",
  *     "has_wifi": true|false,
  *     "wifi_connected": true|false,
  *     "has_token": true|false,
@@ -69,7 +74,7 @@
 // Status — Read + Notify
 #define LYNX_BLE_CHAR_STATUS_UUID "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
 
-// Provision write — Write / Write Without Response (JSON payload above)
+// Provision write — Write with response only (JSON payload above; long writes)
 #define LYNX_BLE_CHAR_PROVISION_UUID "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
 
 // Device info snapshot — Read (serial, device_id, device_type, fw, hw)

@@ -23,6 +23,9 @@ bool g_provisionReceived = false;
 String g_advName;
 String g_provisioningState = "ready";  // idle|ready|joining|done|error
 uint32_t g_lastStatusNotifyMs = 0;
+/** Restart after provision write — deferred out of NimBLE callback. */
+bool g_restartPending = false;
+uint32_t g_restartAtMs = 0;
 
 bool hasStoredWifi() {
   String ssid;
@@ -50,6 +53,17 @@ String extractQrPayload(JsonDocument& doc) {
 bool isReleaseOp(const String& op) {
   return op.equalsIgnoreCase("release") || op.equalsIgnoreCase("release_ownership") ||
          op.equalsIgnoreCase("clear_owner");
+}
+
+/** iOS historically sent `action`; firmware contract uses `op`. Accept both. */
+String extractOp(JsonDocument& doc) {
+  if (!doc["op"].isNull()) {
+    return doc["op"].as<String>();
+  }
+  if (!doc["action"].isNull()) {
+    return doc["action"].as<String>();
+  }
+  return String();
 }
 
 String buildFactoryJson() {
@@ -226,7 +240,7 @@ class ProvisionCallbacks : public NimBLECharacteristicCallbacks {
       return;
     }
 
-    const String op = doc["op"] | "";
+    const String op = extractOp(doc);
     if (isReleaseOp(op)) {
       const String qr = extractQrPayload(doc);
       if (qr.length() > 0) {
@@ -322,9 +336,10 @@ class ProvisionCallbacks : public NimBLECharacteristicCallbacks {
     g_provisionReceived = true;
     g_provisioningState = "done";
     notifyStatus();
-    Serial.printf("[ble] provision stored ssid=%s — restarting into STA\n", ssid.c_str());
-    delay(400);
-    ESP.restart();
+    // Defer reboot so the ATT write response + status notify can leave the stack.
+    g_restartPending = true;
+    g_restartAtMs = millis() + 900;
+    Serial.printf("[ble] provision stored ssid=%s — reboot in 900ms\n", ssid.c_str());
   }
 };
 
@@ -342,7 +357,7 @@ class FactoryCallbacks : public NimBLECharacteristicCallbacks {
       return;
     }
 
-    const String op = doc["op"] | "";
+    const String op = extractOp(doc);
     if (isReleaseOp(op)) {
       const String qr = extractQrPayload(doc);
       if (qr.length() > 0) {
@@ -375,6 +390,8 @@ class ServerCallbacks : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer* server) override {
     (void)server;
     Serial.println(F("[ble] central connected"));
+    // SoftAP + BLE on the same radio drops GATT connects on ESP32-S3.
+    wifi::holdSoftApForBle(true);
     g_provisioningState = "ready";
     notifyStatus();
   }
@@ -382,6 +399,9 @@ class ServerCallbacks : public NimBLEServerCallbacks {
   void onDisconnect(NimBLEServer* server) override {
     (void)server;
     Serial.println(F("[ble] central disconnected — advertising"));
+    if (!g_restartPending) {
+      wifi::holdSoftApForBle(false);
+    }
     NimBLEDevice::startAdvertising();
   }
 };
@@ -397,6 +417,8 @@ bool begin() {
   g_advName = String(LYNX_PRODUCT_LABEL) + "-" + last4Suffix();
   NimBLEDevice::init(g_advName.c_str());
   NimBLEDevice::setPower(ESP_PWR_LVL_P9);
+  // iOS provision JSON is typically 300–500+ bytes; default ATT MTU 23 → 20B writes.
+  NimBLEDevice::setMTU(517);
 
   g_server = NimBLEDevice::createServer();
   g_server->setCallbacks(&g_serverCbs);
@@ -407,17 +429,17 @@ bool begin() {
       LYNX_BLE_CHAR_STATUS_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
   g_statusChar->setValue(buildStatusJson().c_str());
 
+  // WRITE (with response) only — CoreBluetooth prefers WRITE_NR when both are
+  // advertised, and withoutResponse cannot fragment large credential JSON.
   NimBLECharacteristic* provisionChar = service->createCharacteristic(
-      LYNX_BLE_CHAR_PROVISION_UUID,
-      NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
+      LYNX_BLE_CHAR_PROVISION_UUID, NIMBLE_PROPERTY::WRITE);
   provisionChar->setCallbacks(&g_provisionCbs);
 
   g_infoChar = service->createCharacteristic(LYNX_BLE_CHAR_INFO_UUID, NIMBLE_PROPERTY::READ);
   g_infoChar->setValue(buildInfoJson().c_str());
 
   g_factoryChar = service->createCharacteristic(
-      LYNX_BLE_CHAR_FACTORY_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE |
-                                      NIMBLE_PROPERTY::WRITE_NR);
+      LYNX_BLE_CHAR_FACTORY_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE);
   g_factoryChar->setCallbacks(&g_factoryCbs);
   g_factoryChar->setValue(buildFactoryJson().c_str());
 
@@ -427,18 +449,27 @@ bool begin() {
   adv->addServiceUUID(LYNX_BLE_SERVICE_UUID);
   adv->setName(g_advName.c_str());
   adv->setScanResponse(true);
+  // Prefer faster intervals while provisioning from iOS.
+  adv->setMinPreferred(0x06);
+  adv->setMaxPreferred(0x12);
   NimBLEDevice::startAdvertising();
 
   g_started = true;
+  g_restartPending = false;
   g_provisioningState = hasStoredWifi() ? "idle" : "ready";
-  Serial.printf("[ble] advertising name=%s service=%s\n", g_advName.c_str(),
-                LYNX_BLE_SERVICE_UUID);
+  Serial.printf("[ble] advertising name=%s service=%s mtu=%u\n", g_advName.c_str(),
+                LYNX_BLE_SERVICE_UUID, (unsigned)NimBLEDevice::getMTU());
   return true;
 }
 
 void loop() {
   if (!g_started) {
     return;
+  }
+  if (g_restartPending && (int32_t)(millis() - g_restartAtMs) >= 0) {
+    g_restartPending = false;
+    Serial.println(F("[ble] rebooting into STA with provisioned Wi‑Fi"));
+    ESP.restart();
   }
   const uint32_t now = millis();
   if (now - g_lastStatusNotifyMs >= 5000) {
