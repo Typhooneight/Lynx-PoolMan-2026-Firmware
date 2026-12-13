@@ -28,8 +28,9 @@ bool softApActive();
 /**
  * Start SoftAP + captive portal for at least `durationMs`.
  * Active SoftAP clients extend the dwell past the deadline.
- * `portalLed` enables 5 Hz 10% duty flash; false leaves LED policy unchanged
- * (e.g. forced-off after credential wipe).
+ * `portalLed` enables SoftAP-active LED (5 Hz / 10% on), which overrides
+ * STA/server LED patterns while SoftAP is up; false leaves LED forced-off
+ * after credential wipe (10s hold).
  */
 void startSoftAp(uint32_t durationMs = LYNX_SOFTAP_DURATION_MS, bool portalLed = true);
 

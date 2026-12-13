@@ -24,11 +24,27 @@ struct CmdResult {
   String payloadJson;
 };
 
+/** Ace Host HTTPS session for Wi‑Fi status LED selection. */
+enum class ServerLink : uint8_t {
+  None = 0,       /**< No STA / no device_id+token — LED uses Wi‑Fi-only patterns. */
+  Connecting,     /**< Identity present; session not yet (or no longer) healthy. */
+  Connected,      /**< Recent successful HTTPS exchange with Ace Host. */
+};
+
 bool begin();
 bool postState(const pool::Snapshot& snap, bool heartbeat);
 bool pollCmd(CmdResult& out, uint16_t waitMs = 0);
 bool postCmdAck(const String& commandId, const char* result, const char* errorMsg = nullptr);
 bool postLwt(const char* reason = "shutdown");
+
+/** True when NVS has both device_id and device_token. */
+bool hasDeviceIdentity();
+
+/** Current Ace Host link state (Wi‑Fi status LED). */
+ServerLink serverLink();
+
+/** Clear Connected hold (e.g. after STA drop). */
+void clearServerLink();
 
 }  // namespace http_api
 }  // namespace lynx

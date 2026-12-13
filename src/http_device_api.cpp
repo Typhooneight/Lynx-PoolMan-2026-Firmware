@@ -17,6 +17,20 @@ WiFiClientSecure g_tls;
 bool g_insecureTls = true;
 constexpr uint16_t kHttpTimeoutMs = 12000;
 
+uint32_t g_lastServerSuccessMs = 0;
+uint8_t g_inFlight = 0;
+
+struct InFlightGuard {
+  InFlightGuard() { ++g_inFlight; }
+  ~InFlightGuard() {
+    if (g_inFlight > 0) {
+      --g_inFlight;
+    }
+  }
+};
+
+void noteServerSuccess() { g_lastServerSuccessMs = millis(); }
+
 String apiBase() {
   String base;
   nvs::getApiBase(base);
@@ -142,9 +156,36 @@ bool isSuccess(int code) {
 
 bool begin() {
   resetTls();
+  g_lastServerSuccessMs = 0;
+  g_inFlight = 0;
   Serial.printf("[http] Ace Host client ready (insecure=%d)\n", g_insecureTls ? 1 : 0);
   Serial.printf("[http] api_base=%s\n", apiBase().c_str());
   return true;
+}
+
+bool hasDeviceIdentity() {
+  String deviceId;
+  String token;
+  return identity(deviceId, token);
+}
+
+ServerLink serverLink() {
+  if (!wifi::isConnected() || !hasDeviceIdentity()) {
+    return ServerLink::None;
+  }
+  if (g_inFlight > 0) {
+    return ServerLink::Connecting;
+  }
+  if (g_lastServerSuccessMs != 0 &&
+      (millis() - g_lastServerSuccessMs) < LYNX_SERVER_LINK_HOLD_MS) {
+    return ServerLink::Connected;
+  }
+  return ServerLink::Connecting;
+}
+
+void clearServerLink() {
+  g_lastServerSuccessMs = 0;
+  g_inFlight = 0;
 }
 
 bool postState(const pool::Snapshot& snap, bool heartbeat) {
@@ -158,6 +199,7 @@ bool postState(const pool::Snapshot& snap, bool heartbeat) {
     return false;
   }
 
+  InFlightGuard inflight;
   const String url = apiBase() + F("/api/device/state");
   const String body = buildStateJson(snap, heartbeat, deviceId);
 
@@ -173,7 +215,11 @@ bool postState(const pool::Snapshot& snap, bool heartbeat) {
     Serial.printf("[http] state → %d\n", code);
   }
   endRequest(http);
-  return isSuccess(code);
+  const bool ok = isSuccess(code);
+  if (ok) {
+    noteServerSuccess();
+  }
+  return ok;
 }
 
 bool pollCmd(CmdResult& out, uint16_t waitMs) {
@@ -191,6 +237,7 @@ bool pollCmd(CmdResult& out, uint16_t waitMs) {
     return false;
   }
 
+  InFlightGuard inflight;
   String url = apiBase() + F("/api/device/cmd?wait_ms=");
   url += waitMs;
   url += F("&limit=1");
@@ -203,6 +250,7 @@ bool pollCmd(CmdResult& out, uint16_t waitMs) {
   const int code = http.GET();
   if (code == 204) {
     endRequest(http);
+    noteServerSuccess();
     return true;
   }
   if (code != 200) {
@@ -220,6 +268,7 @@ bool pollCmd(CmdResult& out, uint16_t waitMs) {
     return false;
   }
 
+  noteServerSuccess();
   JsonArray commands = doc["commands"].as<JsonArray>();
   if (commands.isNull() || commands.size() == 0) {
     return true;
@@ -243,6 +292,7 @@ bool postCmdAck(const String& commandId, const char* result, const char* errorMs
     return false;
   }
 
+  InFlightGuard inflight;
   JsonDocument doc;
   doc["v"] = LYNX_API_PAYLOAD_V;
   doc["device_id"] = deviceId;
@@ -268,7 +318,11 @@ bool postCmdAck(const String& commandId, const char* result, const char* errorMs
   const int code = http.POST(body);
   Serial.printf("[http] ack id=%s result=%s → %d\n", commandId.c_str(), result, code);
   endRequest(http);
-  return isSuccess(code);
+  const bool ok = isSuccess(code);
+  if (ok) {
+    noteServerSuccess();
+  }
+  return ok;
 }
 
 bool postLwt(const char* reason) {
@@ -281,6 +335,7 @@ bool postLwt(const char* reason) {
     return false;
   }
 
+  InFlightGuard inflight;
   JsonDocument doc;
   doc["v"] = LYNX_API_PAYLOAD_V;
   doc["device_id"] = deviceId;
@@ -299,7 +354,11 @@ bool postLwt(const char* reason) {
   const int code = http.POST(body);
   Serial.printf("[http] lwt reason=%s → %d\n", reason ? reason : "shutdown", code);
   endRequest(http);
-  return isSuccess(code);
+  const bool ok = isSuccess(code);
+  if (ok) {
+    noteServerSuccess();
+  }
+  return ok;
 }
 
 }  // namespace http_api

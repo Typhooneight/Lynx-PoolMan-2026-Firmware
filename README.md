@@ -23,13 +23,26 @@ Pin map follows Andrew’s **Pool Man 2026 Test Hardware** sheet (`Hardware conn
 | `ADC_THERM` | 7 | Solar roof thermistor (analog) |
 | `I2C_SDA` / `I2C_SCL` | 17 / 15 | DS3231 RTC |
 | `RTC_SQW` | 39 | RTC INT/SQW |
-| `STAT_LED` | 21 | Wi‑Fi status LED (active HIGH) |
+| `STAT_LED` | 21 | Wi‑Fi / SoftAP / Ace Host status LED (active HIGH) |
 | `USER_BTN` | 44 | RXD0 / U0RXD — idle LOW; hold 3s SoftAP 5 min; hold 10s clear Wi‑Fi + SoftAP ≥5 min |
 
 TFT/touch SPI (local UI): MISO 14, MOSI 11, SCLK 12, CS 10, DC 8, RST 9, TOUCH_CS 16, BL 13 (PWM).  
 DS3231 RTC on I2C for the on-screen clock when present.
 
-**SoftAP:** SSID `PoolMan-{last4}` · captive portal at `http://192.168.4.1/` (scan / connect / Save / Exit). Active SoftAP clients keep SoftAP up past the 5‑minute dwell. Portal LED flash: 5 Hz, 10% on.
+### Wi‑Fi status LED (GPIO 21)
+
+| Status | LED |
+|--------|-----|
+| Not connected | OFF |
+| Connecting to Wi‑Fi | FLASH 0.25 Hz (5% on, 95% off) |
+| Wi‑Fi connected | FLASH 1 Hz (5% on, 95% off) |
+| Connecting to Ace Host | FLASH 1 Hz (50% on, 50% off) |
+| Connected to Ace Host | ON |
+| SoftAP active | FLASH 5 Hz (10% on, 90% off) |
+
+SoftAP-active overrides STA/server patterns while SoftAP portal LED is enabled (missing creds, failed join, or RXD0 3s hold). After a 10s credential wipe SoftAP stays up with the LED forced OFF.
+
+**SoftAP:** SSID `PoolMan-{last4}` · captive portal at `http://192.168.4.1/` (scan / connect / Save / Exit). Active SoftAP clients keep SoftAP up past the 5‑minute dwell.
 
 Out of MVP: Ethernet, HV board, voice, NRF24 (stub only), full timer UI.
 
