@@ -41,6 +41,14 @@ void setOwnerBound(bool bound);
 bool getDisplayName(String& out);
 bool setDisplayName(const String& name);
 
+/**
+ * Default display name: `{LYNX_PRODUCT_NAME}-{last4 serial}` (e.g. PoolMan-F8B8).
+ * Uses factory serial when present. Does not overwrite an existing custom name.
+ * Returns true if a name is already set or was seeded successfully.
+ */
+String defaultDisplayNameFromSerial(const String& serial);
+bool ensureDefaultDisplayName();
+
 bool getLocation(String& out);
 bool setLocation(const String& location);
 

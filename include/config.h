@@ -5,7 +5,7 @@
  */
 
 #ifndef LYNX_FIRMWARE_VERSION
-#define LYNX_FIRMWARE_VERSION "0.1.9"
+#define LYNX_FIRMWARE_VERSION "0.1.10"
 #endif
 
 #ifndef LYNX_HW_REVISION
@@ -17,9 +17,10 @@
 #endif
 
 /**
- * Short product token for SoftAP SSID / default display name.
- * SoftAP: `{LYNX_PRODUCT_NAME}-{last4}` e.g. PoolMan-F8B8.
- * Display-name seeding (PP-19) uses the same token when present.
+ * Short product token for SoftAP SSID and default *display* name (not BLE advertise).
+ * SoftAP SSID / display: `{LYNX_PRODUCT_NAME}-{last4 of factory serial}` e.g. PoolMan-F8B8.
+ * Matches iOS DeviceProduct.nameToken / Ace Host Admin register defaults.
+ * BLE advertise stays `LYNX_BLE_NAME_PREFIX` + last4 for Ace Host claim matching.
  */
 #ifndef LYNX_PRODUCT_NAME
 #define LYNX_PRODUCT_NAME "PoolMan"

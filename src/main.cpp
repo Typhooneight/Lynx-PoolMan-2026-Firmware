@@ -56,6 +56,9 @@ void seedDevIdentityFromSecrets() {
 #endif
 #if defined(LYNX_DEV_NAME)
   lynx::nvs::setDisplayName(LYNX_DEV_NAME);
+#else
+  // No override — seed PoolMan-{last4} from factory/dev serial when empty.
+  lynx::nvs::ensureDefaultDisplayName();
 #endif
 #if defined(LYNX_DEV_LOCATION)
   lynx::nvs::setLocation(LYNX_DEV_LOCATION);
@@ -143,6 +146,8 @@ void setup() {
   lynx::nvs::begin();
   lynx::factory::migrateFromLegacyIfNeeded();
   seedDevIdentityFromSecrets();
+  // First-assign default: PoolMan-{last4 factory serial} when display name empty.
+  lynx::nvs::ensureDefaultDisplayName();
   lynx::factory_console::begin();
 
   // TFT_BL as early as possible (GPIO13 solid HIGH; reclaim from any LEDC mux).

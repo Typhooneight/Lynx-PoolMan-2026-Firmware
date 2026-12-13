@@ -192,7 +192,15 @@ class ProvisionCallbacks : public NimBLECharacteristicCallbacks {
       }
     }
     if (!doc["name"].isNull()) {
-      nvs::setDisplayName(doc["name"].as<String>());
+      const String name = doc["name"].as<String>();
+      if (name.length() > 0) {
+        nvs::setDisplayName(name);
+      } else {
+        nvs::ensureDefaultDisplayName();
+      }
+    } else {
+      // BLE provision default: PoolMan-{last4} from factory serial when unset.
+      nvs::ensureDefaultDisplayName();
     }
     if (!doc["location"].isNull()) {
       nvs::setLocation(doc["location"].as<String>());
@@ -242,6 +250,8 @@ class FactoryCallbacks : public NimBLECharacteristicCallbacks {
         nvs::setDeviceId(id);
       }
     }
+    // Factory register path: seed PoolMan-XXXX when display name still empty.
+    nvs::ensureDefaultDisplayName();
 
     if (g_factoryChar) {
       g_factoryChar->setValue(buildFactoryJson().c_str());
