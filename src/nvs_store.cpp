@@ -59,6 +59,8 @@ void factoryResetKeepIdentity() {
   g_prefs.putUChar("solar_mode", 0);
   g_prefs.putBool("light_on", false);
   g_prefs.putUChar("light_lvl", 100);
+  // Re-seed PoolMan-XXXX from durable factory serial (custom name was cleared).
+  ensureDefaultDisplayName();
 }
 
 bool getSerial(String& out) {
@@ -66,7 +68,11 @@ bool getSerial(String& out) {
 }
 
 bool setSerial(const String& serial) {
-  return factory::setSerialIfEmpty(serial);
+  const bool ok = factory::setSerialIfEmpty(serial);
+  if (ok) {
+    ensureDefaultDisplayName();
+  }
+  return ok;
 }
 
 bool getDeviceId(String& out) {
@@ -163,6 +169,38 @@ bool getDisplayName(String& out) {
 bool setDisplayName(const String& name) {
   g_prefs.putString("disp_name", name);
   return true;
+}
+
+String defaultDisplayNameFromSerial(const String& serialIn) {
+  String serial = serialIn;
+  serial.trim();
+  serial.toUpperCase();
+  if (serial.length() < 4) {
+    return String(LYNX_PRODUCT_NAME);
+  }
+  String last4 = serial.substring(serial.length() - 4);
+  last4.toUpperCase();
+  return String(LYNX_PRODUCT_NAME) + "-" + last4;
+}
+
+bool ensureDefaultDisplayName() {
+  if (!g_ready) {
+    return false;
+  }
+  String existing;
+  if (getDisplayName(existing) && existing.length() > 0) {
+    return true;
+  }
+  String serial;
+  if (!getSerial(serial) || serial.length() < 4) {
+    return false;
+  }
+  const String name = defaultDisplayNameFromSerial(serial);
+  const bool ok = setDisplayName(name);
+  if (ok) {
+    Serial.printf("[nvs] default display name → %s\n", name.c_str());
+  }
+  return ok;
 }
 
 bool getLocation(String& out) {

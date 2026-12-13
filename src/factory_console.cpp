@@ -4,6 +4,7 @@
 
 #include "config.h"
 #include "factory_store.h"
+#include "nvs_store.h"
 
 namespace lynx {
 namespace factory_console {
@@ -104,6 +105,8 @@ void handleSet(const String& jsonBody) {
   if (!ok) {
     return;
   }
+  // Seed display name PoolMan-XXXX once serial is present (does not overwrite custom).
+  nvs::ensureDefaultDisplayName();
   Serial.print(F("FACTORY_OK "));
   Serial.println(snapshotJson());
 }
