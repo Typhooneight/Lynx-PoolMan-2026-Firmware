@@ -42,6 +42,7 @@ Out of MVP: Ethernet, HV board, voice, SoftAP, NRF24 (stub only), full timer UI.
 | Status (Read/Notify) | `6e400002-b5a3-f393-e0a9-e50e24dcca9e` |
 | Provision (Write) | `6e400003-b5a3-f393-e0a9-e50e24dcca9e` |
 | Info (Read) | `6e400004-b5a3-f393-e0a9-e50e24dcca9e` |
+| Factory identity (Read/Write) | `6e400005-b5a3-f393-e0a9-e50e24dcca9e` |
 
 Provision write JSON:
 
@@ -88,6 +89,16 @@ cp include/secrets.example.h include/secrets.h
 
 Register on Ace Host with `"device_type": "lynx_poolman"`, `hw_revision`: `esp32s3-poolman-v1`.
 
+### Factory identity (serial / claim QR / touch cal)
+
+Durable store: partition `nvs_fact` @ `0xFEC000` — separate from Wi‑Fi/token NVS. Serial is write-once. See [docs/factory-nvs-identity.md](docs/factory-nvs-identity.md).
+
+After Admin register, write onto the device over **USB** (preferred) or **BLE Factory** char — not SoftAP:
+
+```text
+FACTORY_SET {"serial":"PMAN-F8B8","qr_url":"<claim.qr_url>","device_id":"<uuid>"}
+```
+
 ---
 
 ## OTA
@@ -111,8 +122,10 @@ Pushing a `v*` tag runs `.github/workflows/release-firmware.yml`.
 
 ```
 platformio.ini
-include/   pins, config, ble_gatt_uuids, ble, nvs, wifi, http, ota, pool, …
+partitions/poolman_16MB.csv   # app0/app1 + nvs_fact
+include/   pins, config, ble_gatt_uuids, factory_store, nvs, wifi, …
 src/       main + modules
+docs/      factory-nvs-identity.md
 scripts/   package-release.sh
 .github/   release-firmware.yml
 ```

@@ -1,61 +1,40 @@
 #include "hw_cal.h"
 
-#include <Preferences.h>
+#include "factory_store.h"
 
 namespace lynx {
 namespace hw_cal {
-namespace {
-
-Preferences g_prefs;
-bool g_ready = false;
-
-constexpr const char* kNs = "lynx_hw";
-constexpr const char* kTouchKey = "touch5";
-
-}  // namespace
 
 bool begin() {
-  if (!g_prefs.begin(kNs, false)) {
-    Serial.println(F("[hw_cal] Preferences begin failed"));
-    return false;
-  }
-  g_ready = true;
-  return true;
+  // factory_store::begin() is called from setup(); keep this for API parity.
+  return factory::begin();
 }
 
 bool loadTouch(TouchCal& out) {
-  out = {};
-  out.valid = false;
-  if (!g_ready) {
+  factory::TouchCal cal{};
+  if (!factory::loadTouch(cal)) {
+    out = {};
+    out.valid = false;
     return false;
   }
-  const size_t n = g_prefs.getBytesLength(kTouchKey);
-  if (n != sizeof(out.data)) {
-    return false;
+  out.valid = cal.valid;
+  for (int i = 0; i < 5; ++i) {
+    out.data[i] = cal.data[i];
   }
-  if (g_prefs.getBytes(kTouchKey, out.data, sizeof(out.data)) != sizeof(out.data)) {
-    return false;
-  }
-  out.valid = true;
-  return true;
+  return out.valid;
 }
 
 bool saveTouch(const TouchCal& cal) {
-  if (!g_ready) {
-    return false;
+  factory::TouchCal f{};
+  f.valid = cal.valid;
+  for (int i = 0; i < 5; ++i) {
+    f.data[i] = cal.data[i];
   }
-  const size_t wrote = g_prefs.putBytes(kTouchKey, cal.data, sizeof(cal.data));
-  const bool ok = wrote == sizeof(cal.data);
-  Serial.printf("[hw_cal] touch save %s {%u,%u,%u,%u,%u}\n", ok ? "ok" : "fail", cal.data[0],
-                cal.data[1], cal.data[2], cal.data[3], cal.data[4]);
-  return ok;
+  return factory::saveTouch(f);
 }
 
 void clearTouch() {
-  if (!g_ready) {
-    return;
-  }
-  g_prefs.remove(kTouchKey);
+  factory::clearTouch();
 }
 
 }  // namespace hw_cal

@@ -1,7 +1,8 @@
 #pragma once
 /**
- * ESP32 Preferences ("NVS") store for identity, Wi‑Fi, and last control state.
- * Keys mirror LED firmware device-identity contract §8 where applicable.
+ * ESP32 Preferences ("NVS") store for runtime Wi‑Fi, tokens, and last control state.
+ * Serial / claim QR / touch cal live in factory_store (`nvs_fact` partition).
+ * getSerial/setSerial are thin redirects to the factory write-once APIs.
  */
 
 #include <Arduino.h>

@@ -6,6 +6,7 @@
 
 #include "ble_gatt_uuids.h"
 #include "config.h"
+#include "factory_store.h"
 #include "nvs_store.h"
 
 namespace lynx {
@@ -15,6 +16,7 @@ namespace {
 NimBLEServer* g_server = nullptr;
 NimBLECharacteristic* g_statusChar = nullptr;
 NimBLECharacteristic* g_infoChar = nullptr;
+NimBLECharacteristic* g_factoryChar = nullptr;
 bool g_started = false;
 bool g_provisionReceived = false;
 String g_advName;
@@ -26,9 +28,28 @@ bool hasStoredWifi() {
   return nvs::getWifiSsid(ssid) && ssid.length() > 0;
 }
 
+String buildFactoryJson() {
+  JsonDocument doc;
+  String serial;
+  factory::getSerial(serial);
+  doc["serial"] = serial;
+  String qr;
+  factory::getQrUrl(qr);
+  doc["qr_url"] = qr;
+  String deviceId;
+  factory::getDeviceId(deviceId);
+  doc["device_id"] = deviceId;
+  factory::TouchCal cal{};
+  doc["has_cal"] = factory::loadTouch(cal) && cal.valid;
+  doc["fw"] = LYNX_FIRMWARE_VERSION;
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
+
 String last4Suffix() {
   String serial;
-  if (nvs::getSerial(serial) && serial.length() >= 4) {
+  if (factory::getSerial(serial) && serial.length() >= 4) {
     String s = serial.substring(serial.length() - 4);
     s.toUpperCase();
     return s;
@@ -166,7 +187,8 @@ class ProvisionCallbacks : public NimBLECharacteristicCallbacks {
     if (!doc["serial"].isNull()) {
       const String serial = doc["serial"].as<String>();
       if (serial.length() > 0) {
-        nvs::setSerial(serial);
+        // Write-once into factory partition (no-op if already set to another value).
+        factory::setSerialIfEmpty(serial);
       }
     }
     if (!doc["name"].isNull()) {
@@ -182,6 +204,57 @@ class ProvisionCallbacks : public NimBLECharacteristicCallbacks {
     Serial.printf("[ble] provision stored ssid=%s — restarting into STA\n", ssid.c_str());
     delay(400);
     ESP.restart();
+  }
+};
+
+class FactoryCallbacks : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* characteristic) override {
+    const std::string value = characteristic->getValue();
+    if (value.empty()) {
+      Serial.println(F("[ble] factory write empty"));
+      return;
+    }
+
+    JsonDocument doc;
+    if (deserializeJson(doc, value.c_str())) {
+      Serial.println(F("[ble] factory JSON parse error"));
+      return;
+    }
+
+    if (!doc["serial"].isNull()) {
+      const String serial = doc["serial"].as<String>();
+      if (serial.length() > 0 && !factory::setSerialIfEmpty(serial)) {
+        String existing;
+        if (!(factory::getSerial(existing) && existing.equalsIgnoreCase(serial))) {
+          Serial.println(F("[ble] factory serial locked/invalid"));
+        }
+      }
+    }
+    if (!doc["qr_url"].isNull()) {
+      factory::setQrUrl(doc["qr_url"].as<String>());
+    } else if (!doc["claim"].isNull() && !doc["claim"]["qr_url"].isNull()) {
+      factory::setQrUrl(doc["claim"]["qr_url"].as<String>());
+    }
+    if (!doc["device_id"].isNull()) {
+      const String id = doc["device_id"].as<String>();
+      if (id.length() > 0) {
+        factory::setDeviceIdIfEmpty(id);
+        nvs::setDeviceId(id);
+      }
+    }
+
+    if (g_factoryChar) {
+      g_factoryChar->setValue(buildFactoryJson().c_str());
+    }
+    if (g_infoChar) {
+      g_infoChar->setValue(buildInfoJson().c_str());
+    }
+    notifyStatus();
+    Serial.println(F("[ble] factory identity stored (nvs_fact)"));
+  }
+
+  void onRead(NimBLECharacteristic* characteristic) override {
+    characteristic->setValue(buildFactoryJson().c_str());
   }
 };
 
@@ -201,6 +274,7 @@ class ServerCallbacks : public NimBLEServerCallbacks {
 };
 
 ProvisionCallbacks g_provisionCbs;
+FactoryCallbacks g_factoryCbs;
 ServerCallbacks g_serverCbs;
 
 }  // namespace
@@ -227,6 +301,12 @@ bool begin() {
   g_infoChar = service->createCharacteristic(LYNX_BLE_CHAR_INFO_UUID, NIMBLE_PROPERTY::READ);
   g_infoChar->setValue(buildInfoJson().c_str());
 
+  g_factoryChar = service->createCharacteristic(
+      LYNX_BLE_CHAR_FACTORY_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE |
+                                      NIMBLE_PROPERTY::WRITE_NR);
+  g_factoryChar->setCallbacks(&g_factoryCbs);
+  g_factoryChar->setValue(buildFactoryJson().c_str());
+
   service->start();
 
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
@@ -251,6 +331,9 @@ void loop() {
     g_lastStatusNotifyMs = now;
     if (g_infoChar) {
       g_infoChar->setValue(buildInfoJson().c_str());
+    }
+    if (g_factoryChar) {
+      g_factoryChar->setValue(buildFactoryJson().c_str());
     }
     if (g_statusChar) {
       g_statusChar->setValue(buildStatusJson().c_str());

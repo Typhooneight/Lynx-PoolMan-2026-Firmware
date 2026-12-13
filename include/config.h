@@ -1,11 +1,11 @@
 #pragma once
 /**
- * Compile-time defaults. Runtime secrets / identity live in NVS (see nvs_store).
- * No Wi‑Fi passwords or device tokens here.
+ * Compile-time defaults. Runtime Wi‑Fi/tokens in nvs_store; durable serial/QR/cal
+ * in factory_store (nvs_fact partition). No Wi‑Fi passwords or device tokens here.
  */
 
 #ifndef LYNX_FIRMWARE_VERSION
-#define LYNX_FIRMWARE_VERSION "0.1.5"
+#define LYNX_FIRMWARE_VERSION "0.1.6"
 #endif
 
 #ifndef LYNX_HW_REVISION

@@ -4,7 +4,7 @@
  * Pins: include/pins.h (Andrew test hardware SPI map).
  *
  * Boot: 4s splash (pool scene + logo). Tap during splash runs touch
- * calibration (TFT_eSPI-compatible calData[5]) stored in hw_cal NVS.
+ * calibration (TFT_eSPI-compatible calData[5]) stored in factory nvs_fact.
  */
 
 #include <Arduino.h>

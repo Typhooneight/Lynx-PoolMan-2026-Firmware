@@ -1,7 +1,8 @@
 #pragma once
 /**
- * Per-device hardware calibration (NVS namespace separate from Wi‑Fi/identity).
- * Touch calData[5] layout matches TFT_eSPI setTouch / Touch_calibrate.ino.
+ * Per-device hardware calibration façade.
+ * Touch calData[5] lives in the durable factory partition (`nvs_fact`), not
+ * runtime Wi‑Fi/token NVS. Layout matches TFT_eSPI setTouch / Touch_calibrate.ino.
  */
 
 #include <Arduino.h>
