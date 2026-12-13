@@ -1,8 +1,8 @@
 # Lynx PoolMan 2026 — ESP32-S3 Firmware
 
 Pool controller firmware for **ESP32-S3** (PlatformIO / Arduino).  
-Talks to Ace Host at `https://www.typhooneight.com/lynx_led` using **MQTT-style HTTPS** (poll `cmd` / POST `state`) — **not** an MQTT broker.  
-`device_type`: **`lynx_poolman`**. Path cutover to `/lynxdevices` coordinates with the LED project.
+Talks to Ace Host at `https://www.typhooneight.com/lynxdevices` using **MQTT-style HTTPS** (poll `cmd` / POST `state`) — **not** an MQTT broker.  
+`device_type`: **`lynx_poolman`**. Legacy `/lynx_led` is a 308 redirect on Ace Host.
 
 **Provisioning:** Bluetooth LE GATT (SSID + password + `device_token` + `api_base`), and **SoftAP + captive portal** when Wi‑Fi credentials are missing or user-reset (BLE still works when creds are set that way).
 
@@ -68,7 +68,7 @@ Provision write JSON (owner claim / Wi‑Fi):
   "wifi_ssid": "home",
   "wifi_password": "…",
   "device_token": "…",
-  "api_base": "https://www.typhooneight.com/lynx_led"
+  "api_base": "https://www.typhooneight.com/lynxdevices"
 }
 ```
 
@@ -93,7 +93,7 @@ See `docs/factory-nvs-identity.md` and Project `docs/provisioning-qr-spec.md`.
 | Name / location | `set_name` / `set_location` | Stored in NVS + state |
 | Remove Device | `release` / `release_ownership` | Clears token/owner/location; keeps serial+QR |
 | Temps | (state only) | `temps.pool_c` / `solar_c` / `roof_c` / `ambient_c` |
-| OTA | `ota_nudge` | GitHub Releases HTTPS + sha256 |
+| OTA | `ota_nudge` + auto-check | GitHub Releases HTTPS + sha256 |
 | Ping | `ping` | |
 
 ---
@@ -130,6 +130,14 @@ FACTORY_SET {"serial":"PMAN-F8B8","qr_url":"<claim.qr_url>","device_id":"<uuid>"
 
 ## OTA
 
+**Auto-check (device):** After a boot delay (~3 min) and then about every 6 hours while STA is up, the device GETs this product’s latest Release `manifest.json`:
+
+`https://github.com/Typhooneight/Lynx-PoolMan-2026-Firmware/releases/latest/download/manifest.json`
+
+It compares `version` to `LYNX_FIRMWARE_VERSION` (semver), and when newer + `min_hw` matches, downloads the `.bin` over HTTPS, verifies sha256, flashes the OTA slot, and reboots. Skips while SoftAP is active, Wi‑Fi is down, or BLE provision is joining. No GitHub token on device — **Releases must be public** (or Ace Host must later proxy a device-facing latest endpoint).
+
+**Admin force:** Ace Host `ota_nudge` still works for pin/hold/force-target (may install any version, including rebuilds).
+
 ```bash
 ./scripts/package-release.sh 0.1.0
 # → dist/lynx-poolman-esp32s3-v0.1.0.bin (OTA app @ 0x10000)
@@ -163,7 +171,7 @@ scripts/   package-release.sh
 
 - Pump / solar Off·On·Auto (writes `pool_state`, persists NVS, posts Ace Host state when online)
 - Light Off·On and level ±10%
-- Temps read-only, Online/Offline + fw version (OTA idle until `ota_nudge`)
+- Temps read-only, Online/Offline + OTA status (`idle`/`waiting`/`checking`/`updating`/`current`/`error`) + fw version
 - Name + location from NVS; clock from DS3231 when present
 
 ## Non-goals (MVP)

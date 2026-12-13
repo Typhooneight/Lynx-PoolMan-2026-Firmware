@@ -237,5 +237,16 @@ void loop() {
     }
   }
 
+  // GitHub Releases auto-OTA (rate-limited; SoftAP / offline / BLE-join safe).
+  {
+    const lynx::ota::Outcome autoOta = lynx::ota::loopAutoCheck();
+    if (autoOta.result == lynx::ota::Result::OkReboot) {
+      lynx::http_api::postLwt("reboot");
+      delay(250);
+      Serial.println(F("[ota] auto reboot into new firmware"));
+      ESP.restart();
+    }
+  }
+
   delay(10);
 }

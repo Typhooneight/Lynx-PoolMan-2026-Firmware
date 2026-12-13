@@ -458,6 +458,10 @@ bool provisionReceived() {
   return g_provisionReceived;
 }
 
+bool isJoining() {
+  return g_provisioningState.equalsIgnoreCase("joining");
+}
+
 String advertisedName() {
   return g_advName;
 }

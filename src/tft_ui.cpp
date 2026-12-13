@@ -12,6 +12,7 @@
 #include "config.h"
 #include "http_device_api.h"
 #include "hw_cal.h"
+#include "ota_update.h"
 #include "pins.h"
 #include "pool_state.h"
 #include "rtc_clock.h"
@@ -623,7 +624,9 @@ void drawFull(const pool::Snapshot& s) {
   g_tft.setCursor(8, 30);
   g_tft.print(online ? F("Online") : F("Offline"));
   g_tft.setTextColor(COL_MUTED);
-  g_tft.print(F("  OTA idle  fw "));
+  g_tft.print(F("  OTA "));
+  g_tft.print(ota::statusLabel());
+  g_tft.print(F("  fw "));
   g_tft.print(LYNX_FIRMWARE_VERSION);
 
   // Pump row

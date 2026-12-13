@@ -5,7 +5,7 @@
  */
 
 #ifndef LYNX_FIRMWARE_VERSION
-#define LYNX_FIRMWARE_VERSION "0.1.12"
+#define LYNX_FIRMWARE_VERSION "0.1.13"
 #endif
 
 #ifndef LYNX_HW_REVISION
@@ -14,6 +14,30 @@
 
 #ifndef LYNX_DEVICE_TYPE
 #define LYNX_DEVICE_TYPE "lynx_poolman"
+#endif
+
+/**
+ * Product firmware GitHub repo for auto OTA (matches Ace Host FirmwareReposStore
+ * for device_type lynx_poolman). Public Releases only — no token on device.
+ */
+#ifndef LYNX_FIRMWARE_GITHUB_OWNER
+#define LYNX_FIRMWARE_GITHUB_OWNER "Typhooneight"
+#endif
+#ifndef LYNX_FIRMWARE_GITHUB_REPO
+#define LYNX_FIRMWARE_GITHUB_REPO "Lynx-PoolMan-2026-Firmware"
+#endif
+
+/** Device-side GitHub Releases auto-check (HTTPS + sha256). Admin ota_nudge still works. */
+#ifndef LYNX_OTA_AUTO_ENABLED
+#define LYNX_OTA_AUTO_ENABLED 1
+#endif
+/** First auto-check after boot (ms) — wait for Wi‑Fi / SoftAP settle. */
+#ifndef LYNX_OTA_AUTO_BOOT_DELAY_MS
+#define LYNX_OTA_AUTO_BOOT_DELAY_MS (3UL * 60UL * 1000UL)
+#endif
+/** Minimum interval between auto-check attempts while STA is up (ms). */
+#ifndef LYNX_OTA_AUTO_INTERVAL_MS
+#define LYNX_OTA_AUTO_INTERVAL_MS (6UL * 60UL * 60UL * 1000UL)
 #endif
 
 /**
@@ -36,7 +60,7 @@
 
 /** Default Ace Host API base (no trailing slash, no /api suffix). Overridable via BLE / NVS / secrets.h. */
 #ifndef LYNX_DEFAULT_API_BASE
-#define LYNX_DEFAULT_API_BASE "https://www.typhooneight.com/lynx_led"
+#define LYNX_DEFAULT_API_BASE "https://www.typhooneight.com/lynxdevices"
 #endif
 
 /** Payload schema version (mqtt-style-http-api). */

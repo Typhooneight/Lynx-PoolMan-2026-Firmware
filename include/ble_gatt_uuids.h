@@ -11,7 +11,7 @@
  *     "wifi_ssid": "...",
  *     "wifi_password": "...",
  *     "device_token": "...",
- *     "api_base": "https://www.typhooneight.com/lynx_led",  // optional
+ *     "api_base": "https://www.typhooneight.com/lynxdevices",  // optional
  *     "device_id": "...",       // optional
  *     "device_type": "lynx_poolman",  // optional (iOS BLEProvisionPayload)
  *     "serial": "...",          // optional; write-once when factory empty
