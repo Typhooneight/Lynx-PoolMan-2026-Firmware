@@ -94,13 +94,15 @@ sha256_file() {
 SHA256="$(sha256_file "$OUT_DIR/$ASSET_NAME")"
 
 # Multi-part map for Ace Host Admin Web Serial (esptool-js fileArray).
+# flash_mode/freq/size MUST be "keep": PlatformIO qio_opi builds still emit DIO in the
+# ESP image header; esptool-js rewriting DIO→QIO leaves the TFT black/white after USB flash.
 cat >"$OUT_DIR/flash_parts.json" <<EOF
 {
   "chip": "ESP32-S3",
   "board": "esp32-s3-devkitc-1",
-  "flash_mode": "qio",
-  "flash_freq": "80m",
-  "flash_size": "16MB",
+  "flash_mode": "keep",
+  "flash_freq": "keep",
+  "flash_size": "keep",
   "baudrate": 115200,
   "parts": [
     { "name": "bootloader.bin", "offset": "0x0" },
@@ -121,9 +123,10 @@ if [[ -z "$ESPTTOOL_PY" && -f "${HOME}/.platformio/packages/tool-esptoolpy/espto
   ESPTTOOL_PY="${HOME}/.platformio/packages/tool-esptoolpy/esptool.py"
 fi
 if [[ -n "$ESPTTOOL_PY" && -f "$ESPTTOOL_PY" ]]; then
+  # Use dio to match the built image headers (qio_opi → DIO in ESP image byte 2).
   python "$ESPTTOOL_PY" --chip esp32s3 merge_bin \
     -o "$OUT_DIR/$FACTORY_NAME" \
-    --flash_mode qio \
+    --flash_mode dio \
     --flash_freq 80m \
     --flash_size 16MB \
     0x0 "$OUT_DIR/bootloader.bin" \

@@ -117,7 +117,7 @@ FACTORY_SET {"serial":"PMAN-F8B8","qr_url":"<claim.qr_url>","device_id":"<uuid>"
 
 Pushing a `v*` tag runs `.github/workflows/release-firmware.yml`.
 
-**USB flash:** Ace Host Admin Web Serial uses `flash_parts.json` (bootloader@0x0 + partitions@0x8000 + boot_app0@0xe000 + app@0x10000). Do **not** flash the OTA app `.bin` alone at `0x0`.
+**USB flash:** Ace Host Admin Web Serial uses `flash_parts.json` (bootloader@0x0 + partitions@0x8000 + boot_app0@0xe000 + app@0x10000) with `flash_mode/freq/size: keep` so esptool-js does not rewrite the bootloader header (built images are DIO despite `board_build.flash_mode=qio`). Do **not** flash the OTA app `.bin` alone at `0x0`.
 
 ---
 
