@@ -342,10 +342,21 @@ bool connectFromNvs(uint32_t timeoutMs) {
 
   const bool ok = WiFi.status() == WL_CONNECTED;
   if (ok) {
+    // STA up — SoftAP on the same radio (AP+STA) drops home Wi‑Fi on ESP32-S3.
+    if (g_softAp) {
+      Serial.println(F("[wifi] STA up — stopping SoftAP"));
+      stopSoftApInternal();
+    }
     g_ledForcedOff = false;
     g_ledMode = resolveLedMode();
     applyLedMode();
     Serial.printf("[wifi] ok ip=%s rssi=%d\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
+  } else if (ssid.length() > 0) {
+    // Creds exist: keep trying STA in loop(). Do NOT raise SoftAP — AP+STA after a
+    // brief join often looks like "connected then drops" and kills cmd/state sync.
+    Serial.println(F("[wifi] connect failed — will retry STA (SoftAP only via button / no creds)"));
+    g_ledMode = LedMode::ConnectingWifi;
+    applyLedMode();
   } else {
     Serial.println(F("[wifi] connect failed — SoftAP + BLE still available"));
     startSoftApInternal(LYNX_SOFTAP_DURATION_MS, /*portalLed=*/true);
@@ -433,33 +444,36 @@ void loop() {
   }
   g_hadStaLink = staUp;
 
-  if (!staUp) {
-    if (hasStoredSsid() && !g_softAp) {
-      const uint32_t now = millis();
-      if (now - g_lastReconnectMs >= 15000) {
-        g_lastReconnectMs = now;
-        String ssid;
-        String pass;
-        if (nvs::getWifiSsid(ssid) && ssid.length() > 0) {
-          nvs::getWifiPass(pass);
-          Serial.println(F("[wifi] reconnect attempt"));
-          WiFi.disconnect();
-          WiFi.begin(ssid.c_str(), pass.c_str());
-        }
+  if (staUp) {
+    // Never keep SoftAP while home STA is up — AP+STA starves HTTPS cmd/state.
+    if (g_softAp) {
+      Serial.println(F("[wifi] STA connected — disabling SoftAP"));
+      stopSoftApInternal();
+    }
+  } else if (hasStoredSsid() && !g_softAp) {
+    const uint32_t now = millis();
+    if (now - g_lastReconnectMs >= 15000) {
+      g_lastReconnectMs = now;
+      String ssid;
+      String pass;
+      if (nvs::getWifiSsid(ssid) && ssid.length() > 0) {
+        nvs::getWifiPass(pass);
+        Serial.println(F("[wifi] reconnect attempt"));
+        WiFi.disconnect();
+        WiFi.begin(ssid.c_str(), pass.c_str());
       }
-    } else if (!hasStoredSsid() && !g_softAp && !g_softApUserExited &&
-               !g_holdSoftApForBle) {
-      const uint32_t now = millis();
-      // Honor BLE-first SoftAP defer after missing-creds boot.
-      if (g_softApDeferUntilMs != 0 && (int32_t)(now - g_softApDeferUntilMs) < 0) {
-        // Still waiting for BLE window.
-      } else {
-        if (g_softApDeferUntilMs != 0) {
-          Serial.println(F("[wifi] SoftAP defer elapsed — starting portal"));
-          g_softApDeferUntilMs = 0;
-        }
-        startSoftApInternal(LYNX_SOFTAP_DURATION_MS, /*portalLed=*/true);
+    }
+  } else if (!hasStoredSsid() && !g_softAp && !g_softApUserExited && !g_holdSoftApForBle) {
+    const uint32_t now = millis();
+    // Honor BLE-first SoftAP defer after missing-creds boot.
+    if (g_softApDeferUntilMs != 0 && (int32_t)(now - g_softApDeferUntilMs) < 0) {
+      // Still waiting for BLE window.
+    } else {
+      if (g_softApDeferUntilMs != 0) {
+        Serial.println(F("[wifi] SoftAP defer elapsed — starting portal"));
+        g_softApDeferUntilMs = 0;
       }
+      startSoftApInternal(LYNX_SOFTAP_DURATION_MS, /*portalLed=*/true);
     }
   }
 
