@@ -83,6 +83,7 @@ String buildStateJson(const pool::Snapshot& snap, bool heartbeat, const String& 
   doc["firmware_version"] = LYNX_FIRMWARE_VERSION;
   doc["name"] = snap.name;
   doc["location"] = snap.location;
+  doc["timezone"] = snap.timezone;
 
   JsonObject pump = doc["pump"].to<JsonObject>();
   pump["mode"] = pool::modeToString(snap.pumpMode);

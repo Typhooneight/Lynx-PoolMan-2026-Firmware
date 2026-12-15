@@ -51,6 +51,9 @@ bool begin() {
   if (!g_prefs.isKey("light_lvl")) {
     g_prefs.putUChar("light_lvl", 100);
   }
+  if (!g_prefs.isKey("timezone")) {
+    g_prefs.putString("timezone", LYNX_DEFAULT_TIMEZONE);
+  }
   g_ready = true;
   return true;
 }
@@ -69,6 +72,7 @@ void factoryResetKeepIdentity() {
     g_prefs.putString("device_id", deviceId);
   }
   g_prefs.putString("api_base", LYNX_DEFAULT_API_BASE);
+  g_prefs.putString("timezone", LYNX_DEFAULT_TIMEZONE);
   g_prefs.putUChar("pump_mode", 0);
   g_prefs.putUChar("solar_mode", 0);
   g_prefs.putBool("light_on", false);
@@ -254,6 +258,28 @@ bool setLocation(const String& location) {
 
 void clearLocation() {
   g_prefs.remove("location");
+}
+
+bool getTimezone(String& out) {
+  out = g_prefs.getString("timezone", LYNX_DEFAULT_TIMEZONE);
+  if (out.length() == 0) {
+    out = LYNX_DEFAULT_TIMEZONE;
+  }
+  return out.length() > 0;
+}
+
+bool setTimezone(const String& timezone) {
+  String tz = timezone;
+  tz.trim();
+  if (tz.length() == 0) {
+    tz = LYNX_DEFAULT_TIMEZONE;
+  }
+  g_prefs.putString("timezone", tz);
+  return true;
+}
+
+void clearTimezone() {
+  g_prefs.remove("timezone");
 }
 
 bool loadLastState(uint8_t& pumpMode, uint8_t& solarMode, bool& lightOn, uint8_t& lightLevel) {

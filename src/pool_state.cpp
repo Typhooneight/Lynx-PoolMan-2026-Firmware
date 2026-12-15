@@ -3,6 +3,7 @@
 #include "config.h"
 #include "nvs_store.h"
 #include "outputs.h"
+#include "rtc_clock.h"
 #include "temps.h"
 
 namespace lynx {
@@ -119,6 +120,10 @@ void setLocation(const String& location) {
   nvs::setLocation(location);
 }
 
+void setTimezone(const String& timezone) {
+  rtc_clock::applyTimezone(timezone, /*persist=*/true);
+}
+
 Mode pumpMode() {
   return g_pumpMode;
 }
@@ -145,6 +150,10 @@ Snapshot snapshot() {
   s.lightLevel = g_lightLevel;
   nvs::getDisplayName(s.name);
   nvs::getLocation(s.location);
+  s.timezone = rtc_clock::timezoneId();
+  if (s.timezone.length() == 0) {
+    nvs::getTimezone(s.timezone);
+  }
 
   const temps::Reading t = temps::current();
   s.tempPoolValid = t.poolValid;

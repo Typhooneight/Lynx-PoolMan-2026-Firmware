@@ -5,7 +5,7 @@
  * Provisioning: BLE GATT and SoftAP + captive portal when Wi‑Fi creds are missing/reset.
  *
  * MVP controls: main pump Off/On/Auto, solar Off/On/Auto, pool light Off/On + level,
- * temps read-only, online + OTA, name + location.
+ * temps read-only, online + OTA, name + location + timezone (NTP → RTC UTC).
  */
 
 #include <Arduino.h>
@@ -22,6 +22,7 @@
 #include "ota_update.h"
 #include "outputs.h"
 #include "pool_state.h"
+#include "rtc_clock.h"
 #include "temps.h"
 #include "tft_ui.h"
 #include "wifi_manager.h"
@@ -64,6 +65,9 @@ void seedDevIdentityFromSecrets() {
 #if defined(LYNX_DEV_LOCATION)
   lynx::nvs::setLocation(LYNX_DEV_LOCATION);
 #endif
+#if defined(LYNX_DEV_TIMEZONE)
+  lynx::nvs::setTimezone(LYNX_DEV_TIMEZONE);
+#endif
   lynx::nvs::setOwnerBound(true);
 #endif
 }
@@ -105,6 +109,16 @@ void applyCommand(const lynx::http_api::CmdResult& cmd) {
     lynx::pool::setName(doc["name"] | "");
   } else if (op == F("set_location")) {
     lynx::pool::setLocation(doc["location"] | "");
+  } else if (op == F("set_timezone")) {
+    String tz = doc["timezone"] | "";
+    if (tz.length() == 0 && !doc["tz"].isNull()) {
+      tz = doc["tz"].as<String>();
+    }
+    if (tz.length() == 0) {
+      lynx::http_api::postCmdAck(cmd.commandId, "error", "bad_timezone");
+      return;
+    }
+    lynx::pool::setTimezone(tz);
   } else if (op == F("release") || op == F("release_ownership") || op == F("clear_owner")) {
     // Remove Device / Ace Host release — clear owner, keep serial + QR.
     String qr;
@@ -189,6 +203,7 @@ void setup() {
   lynx::http_api::begin();
   lynx::ota_auto::begin();
   if (online) {
+    lynx::rtc_clock::requestSync();
     lynx::http_api::postState(lynx::pool::snapshot(), false);
     lynx::http_api::syncConnectionStatus(true);
     g_lastHeartbeatMs = millis();
@@ -214,13 +229,17 @@ void loop() {
     Serial.println(F("[main] Wi‑Fi lost"));
   }
   if (!g_wasConnected && connected) {
-    Serial.println(F("[main] Wi‑Fi restored — posting state"));
+    Serial.println(F("[main] Wi‑Fi restored — posting state + NTP"));
+    lynx::rtc_clock::requestSync();
     lynx::http_api::postState(lynx::pool::snapshot(), false);
     lynx::http_api::syncConnectionStatus(true);
     g_lastHeartbeatMs = now;
     g_lastPollMs = now;
   }
   g_wasConnected = connected;
+
+  // Ace Host HTTPS path: when STA is up, keep RTC UTC synced from NTP.
+  lynx::rtc_clock::loopTick(connected);
 
   if (connected) {
     lynx::http_api::syncConnectionStatus(false);

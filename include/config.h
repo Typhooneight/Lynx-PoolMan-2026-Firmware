@@ -5,7 +5,7 @@
  */
 
 #ifndef LYNX_FIRMWARE_VERSION
-#define LYNX_FIRMWARE_VERSION "0.1.15"
+#define LYNX_FIRMWARE_VERSION "0.1.16"
 #endif
 
 #ifndef LYNX_HW_REVISION
@@ -130,6 +130,37 @@
 
 /** SoftAP max STA clients. */
 #define LYNX_SOFTAP_MAX_CLIENTS 4
+
+/**
+ * Default IANA timezone (Andrew / AU). Mapped to POSIX TZ with DST rules in rtc_clock.
+ * Overridable via NVS / BLE provision / Ace Host set_timezone.
+ */
+#ifndef LYNX_DEFAULT_TIMEZONE
+#define LYNX_DEFAULT_TIMEZONE "Australia/Sydney"
+#endif
+
+/** Primary / secondary NTP hosts (UDP 123) when STA is up. */
+#ifndef LYNX_NTP_SERVER_1
+#define LYNX_NTP_SERVER_1 "pool.ntp.org"
+#endif
+#ifndef LYNX_NTP_SERVER_2
+#define LYNX_NTP_SERVER_2 "time.google.com"
+#endif
+
+/** Wait for first SNTP sample (ms). */
+#ifndef LYNX_NTP_TIMEOUT_MS
+#define LYNX_NTP_TIMEOUT_MS 12000UL
+#endif
+
+/** Retry after a failed NTP attempt (ms). */
+#ifndef LYNX_NTP_RETRY_MS
+#define LYNX_NTP_RETRY_MS 60000UL
+#endif
+
+/** Re-sync interval after a successful NTP write (ms). */
+#ifndef LYNX_NTP_RESYNC_MS
+#define LYNX_NTP_RESYNC_MS (6UL * 60UL * 60UL * 1000UL)
+#endif
 
 /** Light level percent. */
 #define LYNX_LIGHT_LEVEL_MAX 100
