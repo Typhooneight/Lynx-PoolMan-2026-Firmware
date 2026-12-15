@@ -27,7 +27,7 @@ Pin map follows Andrew’s **Pool Man 2026 Test Hardware** sheet (`Hardware conn
 | `USER_BTN` | 44 | RXD0 / U0RXD — idle LOW; hold 3s SoftAP 5 min; hold 10s clear Wi‑Fi + SoftAP ≥5 min |
 
 TFT/touch SPI (local UI): MISO 14, MOSI 11, SCLK 12, CS 10, DC 8, RST 9, TOUCH_CS 16, BL 13 (PWM).  
-DS3231 RTC on I2C for the on-screen clock when present.
+DS3231 RTC on I2C stores **UTC** (NTP sync when Wi‑Fi/Ace Host path is up). TFT clock shows **local** time from the NVS timezone (default `Australia/Sydney`, auto DST).
 
 ### Wi‑Fi status LED (GPIO 21)
 
@@ -93,6 +93,7 @@ See `docs/factory-nvs-identity.md` and Project `docs/provisioning-qr-spec.md`.
 | Solar Off/On/Auto | `set_solar` `{ "mode": "…" }` | Auto uses roof vs pool ΔT |
 | Pool light | `set_light` `{ "on": true, "level": 0..100 }` | |
 | Name / location | `set_name` / `set_location` | Stored in NVS + state |
+| Timezone | `set_timezone` `{ "timezone": "Australia/Sydney" }` | NVS + local clock / DST; also BLE `timezone` |
 | Remove Device | `release` / `release_ownership` | Clears token/owner/location; keeps serial+QR |
 | Temps | (state only) | `temps.pool_c` / `solar_c` / `roof_c` / `ambient_c` |
 | OTA | `ota_nudge` | GitHub Releases HTTPS + sha256 |
@@ -166,7 +167,7 @@ scripts/   package-release.sh
 - Pump / solar Off·On·Auto (writes `pool_state`, persists NVS, posts Ace Host state when online)
 - Light Off·On and level ±10%
 - Temps read-only, Online/Offline + fw version (OTA idle until `ota_nudge`)
-- Name + location from NVS; clock from DS3231 when present
+- Name + location from NVS; local clock from DS3231 UTC + timezone (NTP when online)
 
 ## Non-goals (MVP)
 

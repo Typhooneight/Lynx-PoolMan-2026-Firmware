@@ -20,3 +20,5 @@
 // Optional override; omit to get default Lynx PoolMan-{last4 of serial}.
 // #define LYNX_DEV_NAME "Lynx PoolMan-SMO1"
 // #define LYNX_DEV_LOCATION "Backyard"
+// Optional IANA timezone (default Australia/Sydney). Also set via BLE / Ace Host.
+// #define LYNX_DEV_TIMEZONE "Australia/Sydney"

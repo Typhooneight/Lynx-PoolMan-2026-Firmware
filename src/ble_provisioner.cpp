@@ -8,6 +8,7 @@
 #include "config.h"
 #include "factory_store.h"
 #include "nvs_store.h"
+#include "rtc_clock.h"
 #include "wifi_manager.h"
 
 namespace lynx {
@@ -200,6 +201,9 @@ String buildInfoJson() {
   String location;
   nvs::getLocation(location);
   doc["location"] = location;
+  String timezone;
+  nvs::getTimezone(timezone);
+  doc["timezone"] = timezone;
   doc["connection_status"] = wifi::connectionStatusWire();
   doc["owner_bound"] = nvs::getOwnerBound();
   String out;
@@ -363,6 +367,17 @@ class ProvisionCallbacks : public NimBLECharacteristicCallbacks {
     }
     if (!doc["location"].isNull()) {
       nvs::setLocation(doc["location"].as<String>());
+    }
+    if (!doc["timezone"].isNull()) {
+      const String tz = doc["timezone"].as<String>();
+      if (tz.length() > 0) {
+        rtc_clock::applyTimezone(tz, /*persist=*/true);
+      }
+    } else if (!doc["tz"].isNull()) {
+      const String tz = doc["tz"].as<String>();
+      if (tz.length() > 0) {
+        rtc_clock::applyTimezone(tz, /*persist=*/true);
+      }
     }
 
     g_provisionReceived = true;

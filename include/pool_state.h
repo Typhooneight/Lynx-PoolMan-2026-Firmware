@@ -1,6 +1,6 @@
 #pragma once
 /**
- * PoolMan MVP control surface: pump / solar / light + name/location.
+ * PoolMan MVP control surface: pump / solar / light + name/location/timezone.
  * Temps are owned by temps module and folded into snapshots.
  */
 
@@ -24,6 +24,7 @@ struct Snapshot {
   uint8_t lightLevel;  // 0..100
   String name;
   String location;
+  String timezone;  // IANA id (or POSIX) for local clock / DST
   bool tempPoolValid;
   float tempPoolC;
   bool tempSolarValid;
@@ -43,6 +44,7 @@ void setSolarMode(Mode mode, bool persist = true);
 void setLight(bool on, uint8_t level, bool persist = true);
 void setName(const String& name);
 void setLocation(const String& location);
+void setTimezone(const String& timezone);
 
 Mode pumpMode();
 Mode solarMode();

@@ -63,6 +63,14 @@ bool getLocation(String& out);
 bool setLocation(const String& location);
 void clearLocation();
 
+/**
+ * User timezone for local clock / DST (IANA id preferred, or POSIX TZ string).
+ * Survives ownership clear; reseeds to LYNX_DEFAULT_TIMEZONE on factory reset.
+ */
+bool getTimezone(String& out);
+bool setTimezone(const String& timezone);
+void clearTimezone();
+
 /** Last control snapshot for power-restore. Modes: 0=off, 1=on, 2=auto. */
 bool loadLastState(uint8_t& pumpMode, uint8_t& solarMode, bool& lightOn, uint8_t& lightLevel);
 bool saveLastState(uint8_t pumpMode, uint8_t solarMode, bool lightOn, uint8_t lightLevel);
