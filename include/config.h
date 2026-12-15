@@ -5,7 +5,7 @@
  */
 
 #ifndef LYNX_FIRMWARE_VERSION
-#define LYNX_FIRMWARE_VERSION "0.1.16"
+#define LYNX_FIRMWARE_VERSION "0.1.17"
 #endif
 
 #ifndef LYNX_HW_REVISION
@@ -137,6 +137,11 @@
  */
 #ifndef LYNX_DEFAULT_TIMEZONE
 #define LYNX_DEFAULT_TIMEZONE "Australia/Sydney"
+#endif
+
+/** POSIX TZ for Australia/Sydney (southern-hemisphere DST). Used by configTzTime. */
+#ifndef LYNX_DEFAULT_TIMEZONE_POSIX
+#define LYNX_DEFAULT_TIMEZONE_POSIX "AEST-10AEDT,M10.1.0,M4.1.0/3"
 #endif
 
 /** Primary / secondary NTP hosts (UDP 123) when STA is up. */

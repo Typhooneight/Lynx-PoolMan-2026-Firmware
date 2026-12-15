@@ -141,6 +141,11 @@ void finishNtpSuccess(time_t utc) {
   g_lastSyncOkMs = millis();
   g_ntpWaiting = false;
 
+  // Ensure POSIX TZ survived SNTP bring-up before localtime().
+  if (g_posixTz.length() > 0) {
+    applyPosixEnv(g_posixTz);
+  }
+
   struct tm utcTm {};
   gmtime_r(&utc, &utcTm);
   Serial.printf("[rtc] NTP OK UTC %04d-%02d-%02d %02d:%02d:%02d\n", utcTm.tm_year + 1900,
@@ -158,10 +163,17 @@ void finishNtpSuccess(time_t utc) {
 }
 
 void startNtp() {
-  Serial.printf("[rtc] NTP sync via %s / %s (TZ=%s)\n", LYNX_NTP_SERVER_1, LYNX_NTP_SERVER_2,
-                g_tzId.c_str());
-  // Offset 0 / DST 0 — keep system clock UTC; localtime() uses TZ env.
-  configTime(0, 0, LYNX_NTP_SERVER_1, LYNX_NTP_SERVER_2);
+  Serial.printf("[rtc] NTP sync via %s / %s (TZ=%s POSIX=%s)\n", LYNX_NTP_SERVER_1,
+                LYNX_NTP_SERVER_2, g_tzId.c_str(), g_posixTz.c_str());
+  // configTime(0,0) calls setTimeZone and OVERWRITES TZ (shows UTC on the TFT —
+  // e.g. 04:30 when local is 15:30 / "3:30"). Use configTzTime with our POSIX rule.
+  if (g_posixTz.length() > 0) {
+    configTzTime(g_posixTz.c_str(), LYNX_NTP_SERVER_1, LYNX_NTP_SERVER_2);
+  } else {
+    configTzTime(LYNX_DEFAULT_TIMEZONE_POSIX, LYNX_NTP_SERVER_1, LYNX_NTP_SERVER_2);
+  }
+  // Re-assert in case an older core path still mutates TZ during sntp_init.
+  applyPosixEnv(g_posixTz.length() > 0 ? g_posixTz : String(LYNX_DEFAULT_TIMEZONE_POSIX));
   g_ntpWaiting = true;
   g_ntpWaitStartMs = millis();
   g_lastSyncAttemptMs = g_ntpWaitStartMs;
@@ -193,7 +205,7 @@ String resolvePosixTz(const String& ianaOrPosix) {
       return String(row.posix);
     }
   }
-  return String(F("AEST-10AEDT,M10.1.0,M4.1.0/3"));
+  return String(LYNX_DEFAULT_TIMEZONE_POSIX);
 }
 
 bool begin() {
