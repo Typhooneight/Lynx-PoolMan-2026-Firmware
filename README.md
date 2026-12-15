@@ -1,8 +1,8 @@
 # Lynx PoolMan 2026 — ESP32-S3 Firmware
 
 Pool controller firmware for **ESP32-S3** (PlatformIO / Arduino).  
-Talks to Ace Host at `https://www.typhooneight.com/lynx_led` using **MQTT-style HTTPS** (poll `cmd` / POST `state`) — **not** an MQTT broker.  
-`device_type`: **`lynx_poolman`**. Path cutover to `/lynxdevices` coordinates with the LED project.
+Talks to Ace Host at `https://www.typhooneight.com/lynxdevices` using **MQTT-style HTTPS** (poll `cmd` / POST `state`) — **not** an MQTT broker.  
+`device_type`: **`lynx_poolman`**. Default `LYNX_DEFAULT_API_BASE` is `/lynxdevices`; runtime still rewrites legacy `/lynx_led` NVS values.
 
 **Provisioning:** Bluetooth LE GATT (SSID + password + `device_token` + `api_base`), and **SoftAP + captive portal** when Wi‑Fi credentials are missing or user-reset (BLE still works when creds are set that way).
 
