@@ -22,6 +22,9 @@ uint32_t g_btnPressedAtMs = 0;
 bool g_portalHoldFired = false;
 bool g_resetHoldFired = false;
 uint32_t g_lastReconnectMs = 0;
+/** SoftAP button on RXD0 shares UART0 RX — arm after factory UART window. */
+bool g_userBtnArmed = false;
+uint32_t g_userBtnArmAtMs = 0;
 
 bool g_softAp = false;
 String g_softApName;
@@ -211,7 +214,24 @@ void startSoftApInternal(uint32_t durationMs, bool portalLed) {
                 apIp.toString().c_str(), (unsigned long)durationMs, portalLed ? 1 : 0);
 }
 
+void armUserButtonIfDue() {
+  if (g_userBtnArmed) {
+    return;
+  }
+  if ((int32_t)(millis() - g_userBtnArmAtMs) < 0) {
+    return;
+  }
+  // Steals UART0 RX (GPIO44) from CP210x — only after Admin factory window.
+  pinMode(LYNX_USER_BUTTON_PIN, INPUT_PULLDOWN);
+  g_userBtnArmed = true;
+  Serial.println(F("[wifi] RXD0 SoftAP button armed (factory UART window ended)"));
+}
+
 void handleButton() {
+  armUserButtonIfDue();
+  if (!g_userBtnArmed) {
+    return;
+  }
   // Pulled normally LOW; press = HIGH.
   const bool pressed = digitalRead(LYNX_USER_BUTTON_PIN) == HIGH;
   if (pressed) {
@@ -287,8 +307,10 @@ void serviceSoftAp() {
 bool begin() {
   pinMode(LYNX_STATUS_LED_PIN, OUTPUT);
   setStatusLedRaw(false);
-  // Idle LOW with internal pulldown; external pulldown OK too.
-  pinMode(LYNX_USER_BUTTON_PIN, INPUT_PULLDOWN);
+  // Do NOT pinMode RXD0 yet — factory_console needs UART0 RX for CP210x
+  // FACTORY_SET after Admin Web Serial flash. Button arms after the window.
+  g_userBtnArmed = false;
+  g_userBtnArmAtMs = millis() + LYNX_FACTORY_UART_WINDOW_MS;
 
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);

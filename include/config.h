@@ -5,7 +5,7 @@
  */
 
 #ifndef LYNX_FIRMWARE_VERSION
-#define LYNX_FIRMWARE_VERSION "0.1.17"
+#define LYNX_FIRMWARE_VERSION "0.1.18"
 #endif
 
 #ifndef LYNX_HW_REVISION
@@ -83,6 +83,14 @@
 
 /** Long-poll wait_ms query (0 = short poll). */
 #define LYNX_CMD_WAIT_MS 0
+
+/**
+ * After boot, leave RXD0 (GPIO44) as UART0 RX so Admin CP210x can send
+ * FACTORY_SET. SoftAP button pinMode arms after this window (ms).
+ */
+#ifndef LYNX_FACTORY_UART_WINDOW_MS
+#define LYNX_FACTORY_UART_WINDOW_MS 120000UL
+#endif
 
 /** Hold USER button (RXD0) this long to open SoftAP + captive portal (ms). */
 #define LYNX_WIFI_PORTAL_HOLD_MS 3000

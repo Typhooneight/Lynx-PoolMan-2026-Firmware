@@ -10,8 +10,20 @@ namespace lynx {
 namespace factory_console {
 namespace {
 
-String g_line;
+String g_lineCdc;
+String g_lineUart;
 constexpr size_t kMaxLine = 640;
+
+#if defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
+/** USB CDC is `Serial`; CP210x Admin flash port is UART0 (`Serial0`). */
+Stream& cdcPort() { return Serial; }
+HardwareSerial& uartPort() { return Serial0; }
+constexpr bool kDualPort = true;
+#else
+Stream& cdcPort() { return Serial; }
+HardwareSerial& uartPort() { return Serial; }
+constexpr bool kDualPort = false;
+#endif
 
 String extractQrPayload(JsonDocument& doc) {
   if (!doc["qr_payload"].isNull()) {
@@ -54,15 +66,26 @@ String snapshotJson() {
   return out;
 }
 
-void handleGet() {
-  Serial.print(F("FACTORY "));
-  Serial.println(snapshotJson());
+void reply(Stream& out, const String& line) {
+  out.println(line);
+  // Mirror to the other console so either USB cable shows the result.
+  if (kDualPort) {
+    if (&out == static_cast<Stream*>(&uartPort())) {
+      cdcPort().println(line);
+    } else {
+      uartPort().println(line);
+    }
+  }
 }
 
-void handleSet(const String& jsonBody) {
+void handleGet(Stream& out) {
+  reply(out, String(F("FACTORY ")) + snapshotJson());
+}
+
+void handleSet(Stream& out, const String& jsonBody) {
   JsonDocument doc;
   if (deserializeJson(doc, jsonBody)) {
-    Serial.println(F("FACTORY_ERR bad_json"));
+    reply(out, F("FACTORY_ERR bad_json"));
     return;
   }
 
@@ -78,8 +101,7 @@ void handleSet(const String& jsonBody) {
     } else {
       nvs::clearOwnership(nullptr);
     }
-    Serial.print(F("FACTORY_OK "));
-    Serial.println(snapshotJson());
+    reply(out, String(F("FACTORY_OK ")) + snapshotJson());
     return;
   }
 
@@ -91,10 +113,10 @@ void handleSet(const String& jsonBody) {
       if (factory::getSerial(existing) && existing.equalsIgnoreCase(serial)) {
         // idempotent ok
       } else if (factory::hasSerial()) {
-        Serial.println(F("FACTORY_ERR serial_locked"));
+        reply(out, F("FACTORY_ERR serial_locked"));
         ok = false;
       } else {
-        Serial.println(F("FACTORY_ERR serial_invalid"));
+        reply(out, F("FACTORY_ERR serial_invalid"));
         ok = false;
       }
     }
@@ -104,7 +126,7 @@ void handleSet(const String& jsonBody) {
   if (ok && qr.length() > 0) {
     any = true;
     if (!factory::setQrPayload(qr)) {
-      Serial.println(F("FACTORY_ERR qr_invalid"));
+      reply(out, F("FACTORY_ERR qr_invalid"));
       ok = false;
     }
   }
@@ -117,10 +139,10 @@ void handleSet(const String& jsonBody) {
           existing.equalsIgnoreCase(doc["device_id"].as<String>())) {
         // idempotent
       } else if (factory::getDeviceId(existing)) {
-        Serial.println(F("FACTORY_ERR device_id_locked"));
+        reply(out, F("FACTORY_ERR device_id_locked"));
         ok = false;
       } else {
-        Serial.println(F("FACTORY_ERR device_id_invalid"));
+        reply(out, F("FACTORY_ERR device_id_invalid"));
         ok = false;
       }
     }
@@ -145,64 +167,76 @@ void handleSet(const String& jsonBody) {
   }
 
   if (!any) {
-    Serial.println(F("FACTORY_ERR empty"));
+    reply(out, F("FACTORY_ERR empty"));
     return;
   }
   if (!ok) {
     return;
   }
-  Serial.print(F("FACTORY_OK "));
-  Serial.println(snapshotJson());
+  reply(out, String(F("FACTORY_OK ")) + snapshotJson());
 }
 
-void handleLine(String line) {
+void handleLine(Stream& out, String line) {
   line.trim();
   if (line.length() == 0) {
     return;
   }
   if (line.equalsIgnoreCase("FACTORY_GET")) {
-    handleGet();
+    handleGet(out);
     return;
   }
   if (line.startsWith("FACTORY_SET")) {
     String body = line.substring(strlen("FACTORY_SET"));
     body.trim();
-    handleSet(body);
+    handleSet(out, body);
     return;
+  }
+}
+
+void feedPort(Stream& port, String& lineBuf) {
+  while (port.available() > 0) {
+    const char c = static_cast<char>(port.read());
+    if (c == '\r') {
+      continue;
+    }
+    if (c == '\n') {
+      handleLine(port, lineBuf);
+      lineBuf = "";
+      continue;
+    }
+    if (lineBuf.length() < kMaxLine) {
+      lineBuf += c;
+    } else {
+      lineBuf = "";
+      reply(port, F("FACTORY_ERR line_too_long"));
+      while (port.available() > 0) {
+        const char d = static_cast<char>(port.read());
+        if (d == '\n') {
+          break;
+        }
+      }
+    }
   }
 }
 
 }  // namespace
 
 void begin() {
-  g_line.reserve(128);
+  g_lineCdc.reserve(128);
+  g_lineUart.reserve(128);
+#if defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
+  // Admin Web Serial flashes via CP210x (UART0). Keep UART RX free until the
+  // SoftAP button window arms (see wifi_manager) so FACTORY_SET reaches us.
+  Serial0.begin(115200);
+  Serial0.println(F("[factory_console] UART0 FACTORY_GET / FACTORY_SET ready (CP210x)"));
+#endif
   Serial.println(F("[factory_console] USB FACTORY_GET / FACTORY_SET ready"));
 }
 
 void loop() {
-  while (Serial.available() > 0) {
-    const char c = static_cast<char>(Serial.read());
-    if (c == '\r') {
-      continue;
-    }
-    if (c == '\n') {
-      handleLine(g_line);
-      g_line = "";
-      continue;
-    }
-    if (g_line.length() < kMaxLine) {
-      g_line += c;
-    } else {
-      g_line = "";
-      Serial.println(F("FACTORY_ERR line_too_long"));
-      // drain until newline
-      while (Serial.available() > 0) {
-        const char d = static_cast<char>(Serial.read());
-        if (d == '\n') {
-          break;
-        }
-      }
-    }
+  feedPort(cdcPort(), g_lineCdc);
+  if (kDualPort) {
+    feedPort(uartPort(), g_lineUart);
   }
 }
 
