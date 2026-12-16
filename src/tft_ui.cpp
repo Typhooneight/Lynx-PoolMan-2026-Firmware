@@ -482,17 +482,18 @@ void drawQrButton() {
   g_tft.print(g_qrBtn.label);
 }
 
-/** Encode + draw claim URL as a scannable QR; returns false if encode fails. */
+/** Encode + draw opaque claim payload as a scannable QR; returns false if encode fails. */
 bool drawQrMatrix(const char* text) {
-  // Version 12 ≈ 213 byte capacity @ ECC_LOW — enough for Ace Host claim URLs.
-  constexpr uint8_t kMaxVersion = 12;
+  // Opaque lynxdevices:claim:… ≈ 100 bytes. ECC_MEDIUM survives TFT glare better than LOW.
+  // Version 10 ≈ 174 byte capacity @ ECC_MEDIUM — plenty for claim payloads.
+  constexpr uint8_t kMaxVersion = 10;
   uint8_t qrcodeData[qrcode_getBufferSize(kMaxVersion)];
   QRCode qrcode;
 
   int8_t ok = -1;
   uint8_t usedVersion = 0;
   for (uint8_t v = 3; v <= kMaxVersion; ++v) {
-    ok = qrcode_initText(&qrcode, qrcodeData, v, ECC_LOW, text);
+    ok = qrcode_initText(&qrcode, qrcodeData, v, ECC_MEDIUM, text);
     if (ok == 0) {
       usedVersion = v;
       break;
@@ -503,24 +504,30 @@ bool drawQrMatrix(const char* text) {
     return false;
   }
 
-  // Leave room for title + hint; keep modules square.
+  // Leave room for title + hint; keep modules square and large enough to scan.
   constexpr int16_t kTop = 28;
   constexpr int16_t kBottom = 22;
-  const int16_t availW = kW - 16;
-  const int16_t availH = kH - kTop - kBottom;
+  constexpr int16_t kQuiet = 8;
+  const int16_t availW = kW - 16 - (2 * kQuiet);
+  const int16_t availH = kH - kTop - kBottom - (2 * kQuiet);
   int16_t scale = availW / qrcode.size;
   if ((availH / qrcode.size) < scale) {
     scale = availH / qrcode.size;
   }
-  if (scale < 1) {
-    scale = 1;
+  // scale 1 on ILI9341 is often unscannable with phone cameras — prefer ≥2.
+  if (scale < 2) {
+    Serial.printf("[tft] QR scale %d too small (modules=%u) — encode may not scan\n", (int)scale,
+                  (unsigned)qrcode.size);
+    if (scale < 1) {
+      scale = 1;
+    }
   }
   const int16_t qrPx = (int16_t)(qrcode.size * scale);
   const int16_t ox = (int16_t)((kW - qrPx) / 2);
-  const int16_t oy = (int16_t)(kTop + (availH - qrPx) / 2);
+  const int16_t oy = (int16_t)(kTop + (availH + 2 * kQuiet - qrPx) / 2);
 
   // White quiet zone + black modules (phone cameras prefer this).
-  g_tft.fillRect(ox - 4, oy - 4, qrPx + 8, qrPx + 8, ILI9341_WHITE);
+  g_tft.fillRect(ox - kQuiet, oy - kQuiet, qrPx + 2 * kQuiet, qrPx + 2 * kQuiet, ILI9341_WHITE);
   for (uint8_t y = 0; y < qrcode.size; ++y) {
     for (uint8_t x = 0; x < qrcode.size; ++x) {
       if (qrcode_getModule(&qrcode, x, y)) {
@@ -531,8 +538,8 @@ bool drawQrMatrix(const char* text) {
       yield();
     }
   }
-  Serial.printf("[tft] claim QR v%u size=%u scale=%d\n", (unsigned)usedVersion, (unsigned)qrcode.size,
-                (int)scale);
+  Serial.printf("[tft] claim QR v%u size=%u scale=%d len=%u\n", (unsigned)usedVersion,
+                (unsigned)qrcode.size, (int)scale, (unsigned)strlen(text));
   return true;
 }
 
