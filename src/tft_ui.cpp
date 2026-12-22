@@ -779,6 +779,12 @@ void handleTouch(int16_t x, int16_t y) {
 
 }  // namespace
 
+void refreshClaimQrOverlayIfOpen() {
+  if (g_showingQr) {
+    showQrOverlay();
+  }
+}
+
 void setBacklight(bool on) {
   // Andrew PDF: TFT_BL GPIO13. Solid HIGH rail (#3). Reclaim LEDC mux once —
   // repeating gpio_reset_pin every splash tick can glitch the panel bus.
