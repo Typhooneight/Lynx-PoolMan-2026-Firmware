@@ -22,5 +22,8 @@ void setBacklight(bool on);
 bool begin();
 void loop();
 
+/** Redraw claim QR overlay when open (after FACTORY_SET updates factory NVS). */
+void refreshClaimQrOverlayIfOpen();
+
 }  // namespace tft_ui
 }  // namespace lynx

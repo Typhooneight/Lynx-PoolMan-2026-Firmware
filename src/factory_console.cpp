@@ -5,6 +5,7 @@
 #include "config.h"
 #include "factory_store.h"
 #include "nvs_store.h"
+#include "tft_ui.h"
 
 namespace lynx {
 namespace factory_console {
@@ -102,6 +103,9 @@ void handleSet(Stream& out, const String& jsonBody) {
       nvs::clearOwnership(nullptr);
     }
     reply(out, String(F("FACTORY_OK ")) + snapshotJson());
+    if (qr.length() > 0) {
+      tft_ui::refreshClaimQrOverlayIfOpen();
+    }
     return;
   }
 
@@ -174,6 +178,9 @@ void handleSet(Stream& out, const String& jsonBody) {
     return;
   }
   reply(out, String(F("FACTORY_OK ")) + snapshotJson());
+  if (qr.length() > 0) {
+    tft_ui::refreshClaimQrOverlayIfOpen();
+  }
 }
 
 void handleLine(Stream& out, String line) {
