@@ -7,8 +7,8 @@
 #   manifest.json
 #
 # Usage:
-#   ./scripts/package-release.sh 0.1.0
-#   ./scripts/package-release.sh 0.1.0 --skip-build
+#   ./scripts/package-release.sh 0.1.21
+#   ./scripts/package-release.sh 0.1.21 --skip-build
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,26 +28,38 @@ fi
 RELEASE_REPO="${RELEASE_REPO:-Typhooneight/Lynx-PoolMan-2026-Firmware}"
 HW_REVISION="${HW_REVISION:-esp32s3-poolman-v1}"
 OUT_DIR="${OUT_DIR:-$ROOT/dist}"
-ENV_NAME="esp32-s3-poolman"
 ASSET_NAME="lynx-poolman-esp32s3-v${VERSION}.bin"
 FACTORY_NAME="lynx-poolman-esp32s3-v${VERSION}.factory.bin"
 TAG="v${VERSION}"
 BIN_URL="https://github.com/${RELEASE_REPO}/releases/download/${TAG}/${ASSET_NAME}"
-BUILD_DIR="$ROOT/.pio/build/${ENV_NAME}"
-FIRMWARE_BIN="$BUILD_DIR/firmware.bin"
-BOOTLOADER_BIN="$BUILD_DIR/bootloader.bin"
-PARTITIONS_BIN="$BUILD_DIR/partitions.bin"
+BUILD_DIR="${BUILD_DIR:-$ROOT/build/poolman}"
+FQBN='esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,CPUFreq=240,FlashMode=qio,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi,UploadSpeed=921600'
 
-mkdir -p "$OUT_DIR"
+mkdir -p "$OUT_DIR" "$BUILD_DIR"
 
 if [[ "$SKIP_BUILD" -eq 0 ]]; then
-  if ! command -v pio >/dev/null 2>&1; then
-    echo "PlatformIO (pio) not found on PATH" >&2
+  if ! command -v arduino-cli >/dev/null 2>&1; then
+    echo "arduino-cli not found on PATH" >&2
     exit 1
   fi
-  export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS:-} -D LYNX_FIRMWARE_VERSION=\\\"${VERSION}\\\""
-  pio run -e "$ENV_NAME"
+  # Keep version string in the image aligned with the release tag.
+  BUILD_OPT="$ROOT/PoolMan/build_opt.h"
+  BUILD_OPT_BAK="$(mktemp)"
+  cp "$BUILD_OPT" "$BUILD_OPT_BAK"
+  sed -i.bak "s/LYNX_FIRMWARE_VERSION=\\\\\"[^\"]*\\\\\"/LYNX_FIRMWARE_VERSION=\\\\\"${VERSION}\\\\\"/" "$BUILD_OPT"
+  rm -f "$BUILD_OPT.bak"
+  arduino-cli compile \
+    --fqbn "$FQBN" \
+    --libraries "$ROOT/libraries" \
+    --build-path "$BUILD_DIR" \
+    "$ROOT/PoolMan"
+  cp "$BUILD_OPT_BAK" "$BUILD_OPT"
+  rm -f "$BUILD_OPT_BAK"
 fi
+
+FIRMWARE_BIN="$BUILD_DIR/PoolMan.ino.bin"
+BOOTLOADER_BIN="$BUILD_DIR/PoolMan.ino.bootloader.bin"
+PARTITIONS_BIN="$BUILD_DIR/PoolMan.ino.partitions.bin"
 
 for f in "$FIRMWARE_BIN" "$BOOTLOADER_BIN" "$PARTITIONS_BIN"; do
   if [[ ! -f "$f" ]]; then
@@ -56,21 +68,18 @@ for f in "$FIRMWARE_BIN" "$BOOTLOADER_BIN" "$PARTITIONS_BIN"; do
   fi
 done
 
-# Arduino boot_app0 (otadata) — same path PlatformIO upload uses.
 BOOT_APP0_BIN=""
-if [[ -n "${PLATFORMIO_CORE_DIR:-}" && -f "${PLATFORMIO_CORE_DIR}/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin" ]]; then
-  BOOT_APP0_BIN="${PLATFORMIO_CORE_DIR}/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin"
-elif [[ -f "${HOME}/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin" ]]; then
-  BOOT_APP0_BIN="${HOME}/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin"
-else
-  # Windows PlatformIO default
-  WIN_BOOT="${USERPROFILE:-}/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin"
-  if [[ -f "$WIN_BOOT" ]]; then
-    BOOT_APP0_BIN="$WIN_BOOT"
+for candidate in \
+  "${HOME}/.arduino15/packages/esp32/hardware/esp32/2.0.17/tools/partitions/boot_app0.bin" \
+  "${HOME}/.arduino15/internal/"esp32_esp32_2.0.17_*/tools/partitions/boot_app0.bin
+do
+  if [[ -f "$candidate" ]]; then
+    BOOT_APP0_BIN="$candidate"
+    break
   fi
-fi
+done
 if [[ -z "$BOOT_APP0_BIN" || ! -f "$BOOT_APP0_BIN" ]]; then
-  echo "missing boot_app0.bin (framework-arduinoespressif32 partitions)" >&2
+  echo "missing boot_app0.bin (esp32 core 2.0.17 partitions)" >&2
   exit 1
 fi
 
@@ -93,9 +102,6 @@ sha256_file() {
 
 SHA256="$(sha256_file "$OUT_DIR/$ASSET_NAME")"
 
-# Multi-part map for Ace Host Admin Web Serial (esptool-js fileArray).
-# flash_mode/freq/size MUST be "keep": PlatformIO qio_opi builds still emit DIO in the
-# ESP image header; esptool-js rewriting DIO→QIO leaves the TFT black/white after USB flash.
 cat >"$OUT_DIR/flash_parts.json" <<EOF
 {
   "chip": "ESP32-S3",
@@ -113,18 +119,9 @@ cat >"$OUT_DIR/flash_parts.json" <<EOF
 }
 EOF
 
-# Optional merged factory image (single write @ 0x0) when esptool is available.
 FACTORY_BUILT=0
-ESPTTOOL_PY=""
-if command -v pio >/dev/null 2>&1; then
-  ESPTTOOL_PY="$(pio pkg exec -p tool-esptoolpy -- which esptool.py 2>/dev/null || true)"
-fi
-if [[ -z "$ESPTTOOL_PY" && -f "${HOME}/.platformio/packages/tool-esptoolpy/esptool.py" ]]; then
-  ESPTTOOL_PY="${HOME}/.platformio/packages/tool-esptoolpy/esptool.py"
-fi
-if [[ -n "$ESPTTOOL_PY" && -f "$ESPTTOOL_PY" ]]; then
-  # Use dio to match the built image headers (qio_opi → DIO in ESP image byte 2).
-  python "$ESPTTOOL_PY" --chip esp32s3 merge_bin \
+if command -v esptool.py >/dev/null 2>&1; then
+  esptool.py --chip esp32s3 merge_bin \
     -o "$OUT_DIR/$FACTORY_NAME" \
     --flash_mode dio \
     --flash_freq 80m \

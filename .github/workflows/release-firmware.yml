@@ -19,10 +19,18 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install PlatformIO
+      - name: Install arduino-cli
         run: |
-          python -m pip install --upgrade pip
-          pip install platformio
+          python -m pip install --upgrade pip pyserial
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR="$HOME/.local/bin" sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install ESP32 core 2.0.17
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@2.0.17
 
       - name: Package release assets
         env:

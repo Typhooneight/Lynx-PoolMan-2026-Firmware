@@ -7,9 +7,12 @@ PoolMan stores **core device identity** and **per-unit calibration** in a dedica
 | Serial, provisioning QR payload, factory `device_id`, touch `calData[5]` | `nvs_fact` @ `0xFEC000` (16 KiB) | `factory` | Survives OTA + multi-part USB app flash |
 | Wi‑Fi, device token, claim secret (runtime), last pump/solar/light, display name, owner_bound | default `nvs` @ `0x9000` | `lynx_pm` | Cleared by USER Wi‑Fi reset / factory-reset-keep-identity / **Remove Device** release; display name re-seeds to `Lynx PoolMan-{last4}` |
 
-Partition table: `partitions/poolman_16MB.csv` (replaces stock `default_16MB.csv`). Main `nvs` / OTA / app offsets are unchanged; `spiffs` is shortened by 16 KiB to make room for `nvs_fact` before `coredump`.
+Partition table: `PoolMan/partitions.csv` (same map as `partitions/poolman_16MB.csv`; replaces stock `default_16MB.csv`). Main `nvs` / OTA / app offsets are unchanged; `spiffs` is shortened by 16 KiB to make room for `nvs_fact` before `coredump`.
 
 ## APIs (`lynx::factory`)
+
+Headers live in `libraries/PoolManStore/src/factory_store.h`.
+
 
 | API | Behavior |
 |-----|----------|
