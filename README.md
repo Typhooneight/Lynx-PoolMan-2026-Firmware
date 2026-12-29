@@ -1,12 +1,49 @@
-# Lynx PoolMan 2026 — ESP32-S3 Firmware
+# Lynx PoolMan 2026 — ESP32-S3 Firmware (Arduino IDE)
 
-Pool controller firmware for **ESP32-S3** (PlatformIO / Arduino).  
+Pool controller firmware for **ESP32-S3**, opened as an **Arduino IDE** sketch.  
 Talks to Ace Host at `https://www.typhooneight.com/lynxdevices` using **MQTT-style HTTPS** (poll `cmd` / POST `state`) — **not** an MQTT broker.  
 `device_type`: **`lynx_poolman`**. Default `LYNX_DEFAULT_API_BASE` is `/lynxdevices`; runtime still rewrites legacy `/lynx_led` NVS values.
 
 **Provisioning:** Bluetooth LE GATT (SSID + password + `device_token` + `api_base`), and **SoftAP + captive portal** when Wi‑Fi credentials are missing or user-reset (BLE still works when creds are set that way).
 
 Pin map follows Andrew’s **Pool Man 2026 Test Hardware** sheet (`Hardware connections.pdf` — ESP32-S3 WROOM Dev Kit). Differs from the Poolboy PCB map in [Poolboy2026_hardware](https://github.com/Typhooneight/Poolboy2026_hardware); production PCB may diverge again. HTTPS/OTA/NVS patterns adapted from Lynx-LED-2026-Firmware.
+
+---
+
+## Open in Arduino IDE
+
+1. Install **Arduino IDE 2.x**.
+2. Boards Manager: add `https://espressif.github.io/arduino-esp32/package_esp32_index.json` and install **esp32 by Espressif Systems 2.0.17**.
+3. Install libraries (vendored in this repo):
+
+```bash
+./scripts/install-arduino-libraries.sh
+```
+
+   Or set Arduino **Sketchbook location** to this repository root so `libraries/` is discovered automatically.
+
+4. Open `PoolMan/PoolMan.ino`.
+5. Tools menu (ESP32S3 Dev Module):
+   - USB Mode: **Hardware CDC and JTAG**
+   - USB CDC On Boot: **Enabled**
+   - Flash Size: **16MB**
+   - Flash Mode: **QIO 80MHz**
+   - PSRAM: **OPI PSRAM**
+   - Partition Scheme: **16M Flash (3MB APP/9.9MB FATFS)** — required so the IDE size check accepts this image. The sketch ships `PoolMan/partitions.csv` (dual OTA + `nvs_fact`); the ESP32 core copies that file over the menu scheme at build time.
+   - Upload Speed: **921600**
+6. Select the serial port and Upload.
+
+CLI proof:
+
+```bash
+arduino-cli core install esp32:esp32@2.0.17 \
+  --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+./scripts/compile-arduino.sh
+```
+
+Host needs `pyserial` (`python3 -m pip install pyserial`) because the ESP32 core runs `esptool.py`.
+
+Lab shortcut (skip BLE): copy `libraries/PoolManConfig/src/secrets.example.h` to `PoolMan/secrets.h`, edit `LYNX_DEV_*`, and add `-D LYNX_HAVE_SECRETS` to `PoolMan/build_opt.h`.
 
 ---
 
@@ -48,7 +85,7 @@ Out of MVP: Ethernet, HV board, voice, NRF24 (stub only), full timer UI.
 
 ---
 
-## BLE GATT (iOS mirrors `include/ble_gatt_uuids.h`)
+## BLE GATT (iOS mirrors `libraries/PoolManConfig/src/ble_gatt_uuids.h`)
 
 | Item | Value |
 |------|--------|
@@ -62,26 +99,6 @@ Out of MVP: Ethernet, HV board, voice, NRF24 (stub only), full timer UI.
 | Factory identity (Read/Write) | `6e400005-b5a3-f393-e0a9-e50e24dcca9e` — serial + `qr_payload` |
 
 Provision path notes (v0.1.15+): SoftAP is deferred ~45s when Wi‑Fi creds are missing so BLE GAP can advertise; SoftAP pauses (gentle, no Wi‑Fi radio reset) while BLE needs the radio; ADV puts the service UUID in the primary packet and `Lynx PoolMan-{last4}` in the scan response; ATT MTU 517; provision char is write-with-response only.
-
-Provision write JSON (owner claim / Wi‑Fi):
-
-```json
-{
-  "wifi_ssid": "home",
-  "wifi_password": "…",
-  "device_token": "…",
-  "api_base": "https://www.typhooneight.com/lynxdevices"
-}
-```
-
-Factory / release (pre-provision + Remove Device):
-
-```json
-{ "serial": "LYNX-XXXXA3F2", "qr_payload": "lynxdevices:claim:1:…", "device_id": "…" }
-{ "op": "release", "qr_payload": "lynxdevices:claim:1:…" }
-```
-
-See `docs/factory-nvs-identity.md` and Project `docs/provisioning-qr-spec.md`.
 
 ---
 
@@ -101,25 +118,21 @@ See `docs/factory-nvs-identity.md` and Project `docs/provisioning-qr-spec.md`.
 
 ---
 
-## Flash from USB
+## FreeRTOS tasks
 
-```bash
-pio run -e esp32-s3-poolman
-pio run -e esp32-s3-poolman -t upload
-pio device monitor -b 115200
-```
+| Task | Core | Owns |
+|------|------|------|
+| `pm_control` | 1 | Temperature sample, pump/solar/light Auto, SSR/PWM |
+| `pm_ui` | 1 | ILI9341 + XPT2046 (SPI). Touch writes pool state; Ace Host POST is requested, not performed here |
+| `pm_net` | 0 | STA/SoftAP/captive portal, GPIO21 LED, RXD0 button, NTP, Ace Host HTTPS, heartbeat, OTA |
+| `pm_ble` | 0 | NimBLE loop, deferred reboot after provision |
+| `pm_io` | 1 | USB CDC + UART0 `FACTORY_GET` / `FACTORY_SET` |
 
-Lab shortcut (skip BLE):
+Shared modules take a recursive mutex (`PoolManSync`). HTTPS/OTA drop that mutex for the transfer so the TFT and pumps stay live.
 
-```bash
-cp include/secrets.example.h include/secrets.h
-# edit LYNX_DEV_* …
-# uncomment -D LYNX_HAVE_SECRETS in platformio.ini
-```
+---
 
-Register on Ace Host with `"device_type": "lynx_poolman"`, `hw_revision`: `esp32s3-poolman-v1`.
-
-### Factory identity (serial / claim QR / touch cal)
+## Factory identity (serial / claim QR / touch cal)
 
 Durable store: partition `nvs_fact` @ `0xFEC000` — separate from Wi‑Fi/token NVS. Serial is write-once. See [docs/factory-nvs-identity.md](docs/factory-nvs-identity.md).
 
@@ -129,45 +142,46 @@ After Admin register, write onto the device over **USB** (preferred) or **BLE Fa
 FACTORY_SET {"serial":"PMAN-F8B8","qr_url":"<claim.qr_url>","device_id":"<uuid>"}
 ```
 
+Factory console listens on **UART0 (CP210x)** and USB CDC.
+
 ---
 
-## OTA
+## Flash / OTA
+
+USB flash is still multi-part: bootloader @ `0x0`, partitions @ `0x8000`, `boot_app0` @ `0xe000`, app @ `0x10000`. Do **not** flash the OTA app `.bin` alone at `0x0`.
 
 ```bash
-./scripts/package-release.sh 0.1.0
-# → dist/lynx-poolman-esp32s3-v0.1.0.bin (OTA app @ 0x10000)
-# → dist/bootloader.bin, partitions.bin, boot_app0.bin
-# → dist/flash_parts.json  (Ace Host Admin Web Serial multi-part map)
-# → dist/manifest.json
-# → dist/*.factory.bin when esptool merge_bin is available
+./scripts/package-release.sh 0.1.21
 ```
 
-Pushing a `v*` tag runs `.github/workflows/release-firmware.yml`.
-
-**USB flash:** Ace Host Admin Web Serial uses `flash_parts.json` (bootloader@0x0 + partitions@0x8000 + boot_app0@0xe000 + app@0x10000) with `flash_mode/freq/size: keep` so esptool-js does not rewrite the bootloader header (built images are DIO despite `board_build.flash_mode=qio`). Do **not** flash the OTA app `.bin` alone at `0x0`.
+Never flash a merged factory image if `nvs_fact` identity must be preserved.
 
 ---
 
 ## Layout
 
 ```
-platformio.ini
-partitions/poolman_16MB.csv   # app0/app1 + nvs_fact
-include/   pins, config, ble_gatt_uuids, factory_store, nvs, wifi, …
-src/       main + modules
-docs/      factory-nvs-identity.md
-scripts/   package-release.sh
-.github/   release-firmware.yml
+PoolMan/PoolMan.ino          Arduino sketch
+PoolMan/partitions.csv       dual OTA + nvs_fact
+PoolMan/build_opt.h          firmware version / USB CDC flags
+PoolMan/sketch.yaml          pinned core + library dirs
+libraries/PoolMan*           custom firmware libraries
+libraries/<third-party>      vendored versions (see libraries/VERSIONS.md)
+docs/factory-nvs-identity.md
+scripts/compile-arduino.sh
+scripts/install-arduino-libraries.sh
+scripts/package-release.sh
 ```
 
 ## Local TFT UI
 
-2.8″ 320×240 ILI9341 + XPT2046 resistive touch (`src/tft_ui.cpp`):
+2.8″ 320×240 ILI9341 + XPT2046 resistive touch:
 
 - Pump / solar Off·On·Auto (writes `pool_state`, persists NVS, posts Ace Host state when online)
 - Light Off·On and level ±10%
 - Temps read-only, Online/Offline + fw version (OTA idle until `ota_nudge`)
 - Name + location from NVS; local clock from DS3231 UTC + timezone (NTP when online)
+- Bottom-right **QR** opens the factory claim QR overlay
 
 ## Non-goals (MVP)
 
