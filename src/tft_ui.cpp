@@ -507,27 +507,33 @@ bool drawQrMatrix(const char* text) {
   // Leave room for title + hint; keep modules square and large enough to scan.
   constexpr int16_t kTop = 28;
   constexpr int16_t kBottom = 22;
-  constexpr int16_t kQuiet = 8;
-  const int16_t availW = kW - 16 - (2 * kQuiet);
-  const int16_t availH = kH - kTop - kBottom - (2 * kQuiet);
-  int16_t scale = availW / qrcode.size;
-  if ((availH / qrcode.size) < scale) {
-    scale = availH / qrcode.size;
+  // ISO 18004 quiet zone = 4 modules. v0.1.19 used 8px (~1–2 modules) so dark COL_BG
+  // dominated the border and phone cameras often failed to find the code.
+  constexpr int16_t kQuietModules = 4;
+  const int16_t availW = kW - 16;
+  const int16_t availH = kH - kTop - kBottom;
+  const int16_t matrixPlusQuiet = (int16_t)qrcode.size + (2 * kQuietModules);
+  int16_t scale = availW / matrixPlusQuiet;
+  if (availH / matrixPlusQuiet < scale) {
+    scale = availH / matrixPlusQuiet;
   }
-  // scale 1 on ILI9341 is often unscannable with phone cameras — prefer ≥2.
-  if (scale < 2) {
-    Serial.printf("[tft] QR scale %d too small (modules=%u) — encode may not scan\n", (int)scale,
+  // scale 1 on ILI9341 is often unscannable with phone cameras — prefer ≥3.
+  if (scale < 3) {
+    Serial.printf("[tft] QR scale %d small (modules=%u) — may not scan\n", (int)scale,
                   (unsigned)qrcode.size);
     if (scale < 1) {
       scale = 1;
     }
   }
+  const int16_t quietPx = (int16_t)(kQuietModules * scale);
   const int16_t qrPx = (int16_t)(qrcode.size * scale);
-  const int16_t ox = (int16_t)((kW - qrPx) / 2);
-  const int16_t oy = (int16_t)(kTop + (availH + 2 * kQuiet - qrPx) / 2);
+  const int16_t totalPx = qrPx + (2 * quietPx);
+  const int16_t ox = (int16_t)((kW - totalPx) / 2 + quietPx);
+  const int16_t oy = (int16_t)(kTop + (availH - totalPx) / 2 + quietPx);
 
-  // White quiet zone + black modules (phone cameras prefer this).
-  g_tft.fillRect(ox - kQuiet, oy - kQuiet, qrPx + 2 * kQuiet, qrPx + 2 * kQuiet, ILI9341_WHITE);
+  // White card: full 4-module quiet zone on every side (dark modules, light surround).
+  g_tft.fillRect((int16_t)((kW - totalPx) / 2), (int16_t)(kTop + (availH - totalPx) / 2), totalPx,
+                 totalPx, ILI9341_WHITE);
   for (uint8_t y = 0; y < qrcode.size; ++y) {
     for (uint8_t x = 0; x < qrcode.size; ++x) {
       if (qrcode_getModule(&qrcode, x, y)) {
@@ -538,8 +544,8 @@ bool drawQrMatrix(const char* text) {
       yield();
     }
   }
-  Serial.printf("[tft] claim QR v%u size=%u scale=%d len=%u\n", (unsigned)usedVersion,
-                (unsigned)qrcode.size, (int)scale, (unsigned)strlen(text));
+  Serial.printf("[tft] claim QR v%u size=%u scale=%d quiet_modules=%d len=%u\n", (unsigned)usedVersion,
+                (unsigned)qrcode.size, (int)scale, (int)kQuietModules, (unsigned)strlen(text));
   return true;
 }
 
